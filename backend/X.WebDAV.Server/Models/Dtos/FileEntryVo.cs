@@ -13,4 +13,5 @@ public class FileEntryVo
     public long Size { get; set; }
     public string LastModified { get; set; }
     public string ContentType { get; set; }
+    public bool IsEmpty { get; set; }
 }

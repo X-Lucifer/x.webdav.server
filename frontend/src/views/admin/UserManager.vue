@@ -2,7 +2,7 @@
   <div>
     <h2 style="margin-bottom: 16px;">用户管理</h2>
     <n-space vertical size="large">
-      <n-card size="small"><n-button type="primary" @click="showCreate = true"><template #icon><n-icon><AddOutline /></n-icon></template> 创建用户</n-button></n-card>
+      <n-card size="small"><n-button type="primary" title="创建用户" @click="showCreate = true"><template #icon><n-icon><AddOutline /></n-icon></template> 创建用户</n-button></n-card>
 
       <n-card size="small">
         <n-data-table :columns="columns" :data="users" :loading="loading" :row-key="rowKey" size="small" :scroll-x="400" />
@@ -21,28 +21,52 @@
         <n-form-item path="password">
           <n-input v-model:value="resetForm.password" type="password" placeholder="请输入新密码" />
         </n-form-item>
+        <n-form-item path="confirmPassword">
+          <n-input v-model:value="resetForm.confirmPassword" type="password" placeholder="请再次输入新密码" @keyup.enter="doResetPassword" />
+        </n-form-item>
       </n-form>
+    </n-modal>
+
+    <n-modal v-model:show="showDeleteUser" preset="dialog" title="删除" type="error" style="width: 420px;" :mask-closable="false">
+      <p style="word-break: break-all; margin: 4px 0;">确认删除数据 <strong>{{ deleteUserTarget?.userName }}</strong>？此操作不可撤销。</p>
+      <template #action>
+        <n-space justify="end">
+          <n-button @click="showDeleteUser = false" autofocus>取消</n-button>
+          <n-button type="error" @click="confirmDeleteUser">删除</n-button>
+        </n-space>
+      </template>
     </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, h } from 'vue'
-import { useMessage, NButton, NIcon, NPopconfirm, NSpace, type DataTableColumns } from 'naive-ui'
+import { useMessage, NButton, NIcon, NSpace, type DataTableColumns } from 'naive-ui'
 import { AddOutline, TrashOutline, KeyOutline } from '@vicons/ionicons5'
+import { useAuthStore } from '@/stores/auth'
 import { apiGet, apiPost, apiPut, apiDelete } from '@/api'
 import type { UserVo } from '@/types'
 
 const message = useMessage()
+const auth = useAuthStore()
 const users = ref<UserVo[]>([])
 const loading = ref(false)
 const showCreate = ref(false)
 const showReset = ref(false)
+const showDeleteUser = ref(false)
+const deleteUserTarget = ref<UserVo | null>(null)
 const resetTarget = ref<UserVo | null>(null)
 const resetFormRef = ref<any>(null)
-const resetForm = ref({ password: '' })
+const resetForm = ref({ password: '', confirmPassword: '' })
 const resetRules = {
-  password: { required: true, message: '请输入新密码', trigger: 'blur' as const, min: 6 }
+  password: { required: true, message: '请输入新密码', trigger: 'blur' as const, min: 6 },
+  confirmPassword: {
+    required: true, message: '请再次输入新密码', trigger: 'blur' as const, min: 6,
+    validator(_rule: any, value: string) {
+      if (value !== resetForm.value.password) return new Error('两次输入的密码不一致')
+      return true
+    }
+  }
 }
 const createFormRef = ref<any>(null)
 const createForm = ref({ userName: '', password: '' })
@@ -60,25 +84,30 @@ const columns: DataTableColumns<UserVo> = [
   {
     title: '操作', key: 'actions', width: 130,
     render(row) {
-      return h(NSpace, {size: 'small', wrap: false}, {
-        default: () => [
-          h(NButton, {
-            size: 'tiny', quaternary: true, onClick: () => {
-              resetTarget.value = row;
-              resetForm.value.password = '';
-              showReset.value = true
-            }
-          }, {icon: () => h(NIcon, null, () => h(KeyOutline))}),
-          h(NPopconfirm, {onPositiveClick: () => doDelete(row)}, {
-            trigger: () => h(NButton, {
-              size: 'tiny',
-              quaternary: true,
-              type: 'error'
-            }, {icon: () => h(NIcon, null, () => h(TrashOutline))}),
-            default: () => '确认删除该用户？'
-          })
-        ]
-      })
+      const btns: any[] = []
+
+      if (row.userName !== auth.username) {
+        btns.push(h(NButton, {
+          size: 'tiny', quaternary: true, title: '重置密码', onClick: () => {
+            resetTarget.value = row;
+            resetForm.value.password = '';
+            resetForm.value.confirmPassword = '';
+            showReset.value = true
+          }
+        }, {icon: () => h(NIcon, null, () => h(KeyOutline))}))
+      }
+
+      if (row.userName !== auth.username) {
+        btns.push(h(NButton, {
+          size: 'tiny',
+          quaternary: true,
+          type: 'error',
+          title: '删除',
+          onClick: () => { deleteUserTarget.value = row; showDeleteUser.value = true }
+        }, {icon: () => h(NIcon, null, () => h(TrashOutline))}))
+      }
+
+      return btns.length ? h(NSpace, {size: 'small', wrap: false}, {default: () => btns}) : '-'
     }
   }
 ]
@@ -108,7 +137,10 @@ async function doCreate() {
   }
 }
 
-async function doDelete(row: UserVo) {
+async function confirmDeleteUser() {
+  if (!deleteUserTarget.value) return
+  const row = deleteUserTarget.value
+  showDeleteUser.value = false
   const res = await apiDelete('/api/manage/users/' + row.id)
   if (res.code === 1) {
     message.success('已删除');

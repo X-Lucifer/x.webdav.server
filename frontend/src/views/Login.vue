@@ -52,7 +52,10 @@
                 <template #prefix><n-icon><LockClosedOutline /></n-icon></template>
               </n-input>
             </n-form-item>
-            <n-button type="primary" block :loading="loading" :disabled="!canLogin" class="login-btn" @click="handleLogin">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
+              <n-checkbox v-model:checked="rememberPassword">记住密码</n-checkbox>
+            </div>
+            <n-button type="primary" block :loading="loading" :disabled="!canLogin" class="login-btn" title="登录" @click="handleLogin">
               <span v-if="!loading">登 录</span>
               <span v-else>验证中...</span>
             </n-button>
@@ -66,7 +69,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useMessage, NIcon } from 'naive-ui'
+import { useMessage, NIcon, NCheckbox } from 'naive-ui'
 import { PersonOutline, LockClosedOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 
@@ -77,6 +80,17 @@ const auth = useAuthStore()
 const loading = ref(false)
 const formRef = ref<any>(null)
 const form = reactive({ username: '', password: '' })
+const rememberPassword = ref(false)
+
+const saved = localStorage.getItem('remembered')
+if (saved) {
+  try {
+    const data = JSON.parse(saved)
+    form.username = data.username || ''
+    form.password = data.password || ''
+    rememberPassword.value = data.remember || false
+  } catch {}
+}
 const canLogin = computed(() => form.username.trim() !== '' && form.password.trim() !== '')
 const rules = {
   username: { required: true, message: '请输入账号', trigger: 'blur' as const },
@@ -93,6 +107,11 @@ async function handleLogin() {
   try {
     const ok = await auth.login(form.username, form.password)
     if (ok) {
+      if (rememberPassword.value) {
+        localStorage.setItem('remembered', JSON.stringify({ username: form.username, password: form.password, remember: true }))
+      } else {
+        localStorage.removeItem('remembered')
+      }
       message.success('登录成功')
       await router.push('/dashboard')
     } else {

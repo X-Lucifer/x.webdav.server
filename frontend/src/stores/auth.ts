@@ -3,9 +3,19 @@ import { ref, computed } from 'vue'
 import { apiPost } from '@/api'
 import type { ApiResult, LoginVo } from '@/types'
 
+function parseUserIdFromToken(token: string): string {
+  try {
+    const payload = token.split('.')[1]
+    return JSON.parse(atob(payload)).uid || ''
+  } catch {
+    return ''
+  }
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem('token') || '')
   const username = ref(localStorage.getItem('username') || '')
+  const userId = ref(localStorage.getItem('userId') || parseUserIdFromToken(token.value))
 
   const isLoggedIn = computed(() => !!token.value)
 
@@ -14,8 +24,10 @@ export const useAuthStore = defineStore('auth', () => {
     if (res.code === 1) {
       token.value = res.data.token
       username.value = name
+      userId.value = res.data.userId
       localStorage.setItem('token', token.value)
       localStorage.setItem('username', name)
+      localStorage.setItem('userId', userId.value)
       return true
     }
     return false
@@ -24,9 +36,11 @@ export const useAuthStore = defineStore('auth', () => {
   function logout() {
     token.value = ''
     username.value = ''
+    userId.value = ''
     localStorage.removeItem('token')
     localStorage.removeItem('username')
+    localStorage.removeItem('userId')
   }
 
-  return { token, username, isLoggedIn, login, logout }
+  return { token, username, userId, isLoggedIn, login, logout }
 })

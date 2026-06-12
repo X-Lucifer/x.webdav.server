@@ -1,6 +1,16 @@
 <template>
   <div>
-    <h2 style="margin-bottom: 16px;">{{ typeLabel }}管理</h2>
+    <h2 style="margin-bottom: 16px;">
+      {{ typeLabel }}管理
+      <n-popover trigger="hover" placement="right">
+        <template #trigger>
+          <n-button text style="vertical-align: middle; margin-left: 4px;">
+            <template #icon><n-icon size="18"><InformationCircleOutline /></n-icon></template>
+          </n-button>
+        </template>
+        <span>{{ protoLabel }}: <code style="user-select: all; font-weight: bold;">{{ rootUrl }}</code></span>
+      </n-popover>
+    </h2>
     <n-space vertical size="large">
       <n-card size="small">
         <div class="toolbar">
@@ -9,9 +19,9 @@
             <n-breadcrumb-item v-for="(seg, i) in crumbs" :key="i" @click="goBreadcrumb(i)">{{ seg }}</n-breadcrumb-item>
           </n-breadcrumb>
           <n-space :size="[8, 8]" class="toolbar-actions" wrap>
-            <n-button size="small" type="primary" @click="showMkdir = true; mkdirForm.name = ''"><template #icon><n-icon><AddOutline /></n-icon></template><span class="btn-text"> 新建文件夹</span></n-button>
+            <n-button size="small" type="primary" title="新建文件夹" @click="showMkdir = true; mkdirForm.name = ''"><template #icon><n-icon><AddOutline /></n-icon></template><span class="btn-text"> 新建文件夹</span></n-button>
             <n-upload :show-file-list="false" :custom-request="handleUpload" :accept="uploadAccept">
-              <n-button size="small"><template #icon><n-icon><CloudUploadOutline /></n-icon></template><span class="btn-text"> 上传</span></n-button>
+              <n-button size="small" title="上传"><template #icon><n-icon><CloudUploadOutline /></n-icon></template><span class="btn-text"> 上传</span></n-button>
             </n-upload>
           </n-space>
         </div>
@@ -41,12 +51,22 @@
       </n-form>
     </n-modal>
 
-    <n-modal v-model:show="showEditor" preset="card" :title="'编辑: ' + editingFile" :style="{ width: editorWidth }" @positive-click="saveFile" positive-text="保存" negative-text="取消">
+    <n-modal v-model:show="showEditor" preset="card" :title="'查看: ' + truncateMiddle(editingFile)" :style="{ width: editorWidth }" @positive-click="saveFile" positive-text="保存" negative-text="取消">
       <n-input v-model:value="fileContent" type="textarea" :rows="editorRows" style="font-family: monospace; font-size: 13px;" />
     </n-modal>
 
-    <n-modal v-model:show="showPreview" preset="card" title="图片预览" style="max-width: 90vw;">
+    <n-modal v-model:show="showPreview" preset="card" :title="'查看: ' + truncateMiddle(previewFileName)" style="width: fit-content; max-width: min(90vw, 800px);">
       <img :src="previewSrc" style="max-width: 100%; max-height: 70vh; display: block; margin: 0 auto;" alt="" />
+    </n-modal>
+
+    <n-modal v-model:show="showDeleteFile" preset="dialog" title="删除" type="error" style="width: 420px;" :mask-closable="false">
+      <p style="word-break: break-all; margin: 4px 0;">确认删除数据 <strong>{{ deleteFileTarget?.name }}</strong>？此操作不可撤销。</p>
+      <template #action>
+        <n-space justify="end">
+          <n-button @click="showDeleteFile = false" autofocus>取消</n-button>
+          <n-button type="error" @click="confirmDeleteFile">删除</n-button>
+        </n-space>
+      </template>
     </n-modal>
   </div>
 </template>
@@ -54,8 +74,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, h } from 'vue'
 import { useRoute } from 'vue-router'
-import { useMessage, NButton, NIcon, NPopconfirm, NSpace, type DataTableColumns } from 'naive-ui'
-import { CreateOutline, TrashOutline, EyeOutline, CloudUploadOutline, AddOutline } from '@vicons/ionicons5'
+import { useMessage, NButton, NIcon, NPopover, NSpace, type DataTableColumns } from 'naive-ui'
+import { CreateOutline, TrashOutline, EyeOutline, CloudUploadOutline, AddOutline, InformationCircleOutline, CopyOutline } from '@vicons/ionicons5'
 import { apiGet, apiDelete, apiPost, apiPut, apiUpload } from '@/api'
 import http from '../../api'
 import type { FileEntryVo, FileContentVo, FileListVo } from '@/types'
@@ -88,6 +108,10 @@ const editingFile = ref('')
 const fileContent = ref('')
 const showPreview = ref(false)
 const previewSrc = ref('')
+const previewFileName = ref('')
+const showDeleteFile = ref(false)
+const deleteFileTarget = ref<FileEntryVo | null>(null)
+let fetchSeq = 0
 
 const typeLabels: Record<string, string> = { webdav: '文件', caldav: '日历', carddav: '通讯录' }
 const typeLabel = computed(() => typeLabels[fileType.value] || '文件')
@@ -105,7 +129,9 @@ const editorRows = computed(() => isMobile.value ? 12 : 20)
 const imageExts = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.ico'])
 const textExts = new Set(['.txt', '.log', '.json', '.conf', '.xml', '.yml', '.yaml', '.ini', '.cfg', '.md', '.properties', '.toml', '.env'])
 const isWebdav = computed(() => fileType.value === 'webdav')
-computed(() => fileType.value === 'caldav' || fileType.value === 'carddav');
+const rootUrl = computed(() => window.location.origin + '/' + fileType.value)
+const protoLabels: Record<string, string> = { webdav: 'WebDAV地址', caldav: 'CalDAV地址', carddav: 'CardDAV地址' }
+const protoLabel = computed(() => protoLabels[fileType.value] || 'WebDAV地址')
 function ext(name: string) {
   const idx = name.lastIndexOf('.')
   return idx >= 0 ? name.substring(idx).toLowerCase() : ''
@@ -117,9 +143,9 @@ const rowKey = (row: FileEntryVo) => row.name
 
 const columns: DataTableColumns<FileEntryVo> = [
   {
-    title: '名称', key: 'name', minWidth: 160, ellipsis: { tooltip: true },
+    title: '名称', key: 'name', minWidth: 160, ellipsis: true,
     render(row) {
-      return h('span', { style: { cursor: 'pointer', color: row.isDirectory ? '#2080f0' : 'inherit' }, onClick: () => enterItem(row) }, row.name)
+      return h('span', { title: row.name, style: { cursor: 'pointer', color: row.isDirectory ? '#2080f0' : 'inherit' }, onClick: () => row.isDirectory ? enterItem(row) : copyFileName(row.name) }, truncateMiddle(row.name))
     }
   },
   { title: '大小', key: 'size', width: 90, render(row) { return row.isDirectory ? '-' : formatSize(row.size) } },
@@ -130,19 +156,18 @@ const columns: DataTableColumns<FileEntryVo> = [
       const btns: any[] = []
 
       if (isWebdav.value && !row.isDirectory && (isImage(row.name) || isTextFile(row.name))) {
-        btns.push(h(NButton, { size: 'tiny', quaternary: true, onClick: () => previewFile(row) }, { icon: () => h(NIcon, null, () => h(EyeOutline)) }))
+        btns.push(h(NButton, { size: 'tiny', quaternary: true, title: '查看', onClick: () => previewFile(row) }, { icon: () => h(NIcon, null, () => h(EyeOutline)) }))
       }
 
-      btns.push(h(NButton, { size: 'tiny', quaternary: true, onClick: () => { renameTarget.value = row; renameForm.value.name = row.name; showRename.value = true } }, { icon: () => h(NIcon, null, () => h(CreateOutline)) }))
+      btns.push(h(NButton, { size: 'tiny', quaternary: true, title: '复制路径', onClick: () => copyFullPath(row) }, { icon: () => h(NIcon, null, () => h(CopyOutline)) }))
 
-      if (!row.isDirectory) {
-        btns.push(h(NPopconfirm, { onPositiveClick: () => doDelete(row) }, {
-        trigger: () => h(NButton, { size: 'tiny', quaternary: true, type: 'error' }, { icon: () => h(NIcon, null, () => h(TrashOutline)) }),
-        default: () => '确认删除？'
-      }))
+      btns.push(h(NButton, { size: 'tiny', quaternary: true, title: '重命名', onClick: () => { renameTarget.value = row; renameForm.value.name = row.name; showRename.value = true } }, { icon: () => h(NIcon, null, () => h(CreateOutline)) }))
+
+      if (!row.isDirectory || row.isEmpty) {
+        btns.push(h(NButton, { size: 'tiny', quaternary: true, type: 'error', title: '删除', onClick: () => { deleteFileTarget.value = row; showDeleteFile.value = true } }, { icon: () => h(NIcon, null, () => h(TrashOutline)) }))
       }
 
-      return h(NSpace, { size: 'small', wrap: false }, { default: () => btns })
+      return btns.length ? h(NSpace, { size: 'small', wrap: false }, { default: () => btns }) : '-'
     }
   }
 ]
@@ -150,14 +175,16 @@ const columns: DataTableColumns<FileEntryVo> = [
 watch(fileType, () => { currentPath.value = ''; page.value = 1; fetchList() }, { immediate: true })
 
 async function fetchList() {
+  const seq = ++fetchSeq
   loading.value = true
   try {
     const res = await apiGet<FileListVo>('/api/manage/files', { type: fileType.value, path: currentPath.value, page: page.value, pageSize: pageSize.value })
+    if (seq !== fetchSeq) return
     if (res.code === 1) {
       entries.value = res.data.entries || []
       total.value = res.data.total || 0
     } else { entries.value = []; total.value = 0 }
-  } catch { message.error('加载失败') } finally { loading.value = false }
+  } catch { message.error('加载失败') } finally { if (seq === fetchSeq) loading.value = false }
 }
 
 function onPageChange(p: number) { page.value = p; fetchList() }
@@ -187,8 +214,10 @@ async function doRename() {
   await apiPost('/api/manage/files/move', { type: fileType.value, sourcePath: src, destPath: dest })
   showRename.value = false; await fetchList()
 }
-async function doDelete(row: FileEntryVo) {
-  const p = currentPath.value + '/' + row.name
+async function confirmDeleteFile() {
+  if (!deleteFileTarget.value) return
+  const p = currentPath.value + '/' + deleteFileTarget.value.name
+  showDeleteFile.value = false
   await apiDelete('/api/manage/files', { type: fileType.value, path: p }); await fetchList()
 }
 async function openEditor(row: FileEntryVo) {
@@ -217,14 +246,37 @@ async function previewImage(row: FileEntryVo) {
   const url = '/api/manage/files/raw?type=' + fileType.value + '&path=' + currentPath.value + '/' + row.name
   const res = await http.get(url, { responseType: 'blob' })
   previewSrc.value = URL.createObjectURL(res.data)
+  previewFileName.value = row.name
   showPreview.value = true
 }
 async function handleUpload({ file: fileInfo }: { file: { file: File; name: string } }) {
   const rawFile = fileInfo.file
   if (!rawFile) return
+  if (rawFile.size === 0) {
+    message.warning('不能上传空文件')
+    return
+  }
   const fd = new FormData(); fd.append('file', rawFile, fileInfo.name)
   await apiUpload('/api/manage/files/upload?type=' + fileType.value + '&path=' + currentPath.value, fd)
   await fetchList()
+}
+function truncateMiddle(text: string, maxLen = 25): string {
+  if (text.length <= maxLen) return text
+  const dot = text.lastIndexOf('.')
+  const ext = dot > 0 ? text.slice(dot) : ''
+  const bodyEnd = dot > 0 ? dot : text.length
+  const target = maxLen - ext.length - 3
+  if (target <= 1) return text.slice(0, maxLen - 3) + '...'
+  const a = Math.ceil(target / 2)
+  const b = target - a
+  return text.slice(0, a) + '...' + text.slice(bodyEnd - b, bodyEnd) + ext
+}
+function copyFileName(name: string) {
+  navigator.clipboard.writeText(name).then(() => message.success('已复制文件名')).catch(() => message.error('复制失败'))
+}
+function copyFullPath(row: FileEntryVo) {
+  const fullPath = currentPath.value + '/' + row.name
+  navigator.clipboard.writeText(rootUrl.value + fullPath).then(() => message.success('已复制完整路径')).catch(() => message.error('复制失败'))
 }
 function formatSize(bytes: number): string {
   if (!bytes) return '0 B'; const units = ['B', 'KB', 'MB', 'GB']; let i = 0, size = bytes

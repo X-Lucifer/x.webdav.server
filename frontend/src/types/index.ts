@@ -16,6 +16,7 @@ export interface FileEntryVo {
   size: number
   lastModified: string
   contentType: string | null
+  isEmpty: boolean
 }
 
 export interface FileContentVo {
