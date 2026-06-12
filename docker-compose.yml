@@ -1,0 +1,26 @@
+networks: 
+  net: 
+    driver: bridge
+
+services:
+  x-webdav-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: docker-webdav-server
+    restart: always
+    privileged: true
+    networks: 
+      - net
+    tty: true
+    ports:
+      - 9090:8080
+    expose: 
+      - 9090
+    volumes:
+      - /data/webdav/data:/data
+      - /data/webdav/nlog:/app/nlog
+      - /data/webdav/database:/app/database
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/timezone:/etc/timezone
+      - /etc/localtime:/etc/localtime

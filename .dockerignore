@@ -1,0 +1,24 @@
+# Git
+.git/
+
+# IDE & editor
+.idea/
+.run/
+.vs/
+
+# Node.js (会由 npm ci 重新安装)
+**/node_modules/
+**/dist/
+
+# .NET 构建产物
+**/bin/
+**/obj/
+
+# Docker 编排文件（构建镜像时不需要）
+docker-compose.yml
+
+# 文档 & 杂项
+readme.md
+.gitignore
+*.log
+*.md
