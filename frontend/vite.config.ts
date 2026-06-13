@@ -19,7 +19,17 @@ export default defineConfig({
     }
   },
   build: {
-    outDir: '../X.WebDAV.Server/wwwroot/admin',
-    emptyOutDir: true
+    outDir: 'dist',
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'naive-ui': ['naive-ui'],
+          'vicons': ['@vicons/ionicons5'],
+          'vue-vendor': ['vue', 'vue-router', 'pinia'],
+          'utils': ['axios', 'date-fns']
+        }
+      }
+    }
   }
 })
