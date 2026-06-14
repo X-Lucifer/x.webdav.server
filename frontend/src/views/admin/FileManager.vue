@@ -55,7 +55,7 @@
       <n-input v-model:value="fileContent" type="textarea" :rows="editorRows" style="font-family: monospace; font-size: 13px;" />
     </n-modal>
 
-    <n-modal v-model:show="showPreview" preset="card" :title="'查看: ' + truncateMiddle(previewFileName)" style="width: fit-content; max-width: min(90vw, 800px);">
+    <n-modal v-model:show="showPreview" preset="card" :title="'查看: ' + truncateMiddle(previewFileName)" style="width: fit-content; max-width: min(90vw, 800px);" @update:show="closePreview">
       <img :src="previewSrc" style="max-width: 100%; max-height: 70vh; display: block; margin: 0 auto;" alt="" />
     </n-modal>
 
@@ -72,7 +72,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, h } from 'vue'
+import { ref, computed, watch, h, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage, NButton, NIcon, NPopover, NSpace, type DataTableColumns } from 'naive-ui'
 import { CreateOutline, TrashOutline, EyeOutline, CloudUploadOutline, AddOutline, InformationCircleOutline, CopyOutline } from '@vicons/ionicons5'
@@ -245,10 +245,27 @@ async function previewFile(row: FileEntryVo) {
 async function previewImage(row: FileEntryVo) {
   const url = '/api/manage/files/raw?type=' + fileType.value + '&path=' + currentPath.value + '/' + row.name
   const res = await http.get(url, { responseType: 'blob' })
+  if (previewSrc.value) {
+    URL.revokeObjectURL(previewSrc.value)
+  }
   previewSrc.value = URL.createObjectURL(res.data)
   previewFileName.value = row.name
   showPreview.value = true
 }
+
+function closePreview() {
+  if (previewSrc.value) {
+    URL.revokeObjectURL(previewSrc.value)
+    previewSrc.value = ''
+  }
+  showPreview.value = false
+}
+
+onUnmounted(() => {
+  if (previewSrc.value) {
+    URL.revokeObjectURL(previewSrc.value)
+  }
+})
 async function handleUpload({ file: fileInfo }: { file: { file: File; name: string } }) {
   const rawFile = fileInfo.file
   if (!rawFile) return
