@@ -217,14 +217,8 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     private static void CopyDirectory(string src, string dest)
     {
-        if (string.IsNullOrEmpty(dest))
-        {
-            return;
-        }
         if (!Directory.Exists(dest))
-        {
             Directory.CreateDirectory(dest);
-        }
 
         foreach (var file in Directory.GetFiles(src))
         {
@@ -303,10 +297,6 @@ public abstract class DavMiddlewareBase : IMiddleware
     private async Task HandleMakeCollection(HttpContext context, string base_dir)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return;
-        }
         if (!Directory.Exists(path))
         {
             Directory.CreateDirectory(path);

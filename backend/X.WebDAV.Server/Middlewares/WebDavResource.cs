@@ -6,10 +6,6 @@
 
 namespace X.WebDAV.Server.Middlewares;
 
-/// <summary>
-/// WebDavResource
-/// </summary>
-[Serializable]
 public class WebDavResource
 {
     /// <summary>

@@ -5,6 +5,7 @@
 //  ------ Date：2025/04/05 21:04
 
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Xml.Linq;
 
 namespace X.WebDAV.Server.Middlewares;
@@ -19,12 +20,22 @@ public static class WebDavSerializer
     /// <summary>
     /// 所有服务端支持的 live property 名称
     /// </summary>
-    private static readonly HashSet<string> _all_prop_names = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> _all_prop_names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "displayname", "resourcetype", "getlastmodified", "getcontentlength",
         "getetag", "getcontenttype", "supportedlock", "lockdiscovery",
         "creationdate"
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly object[] _supported_lock_entries =
+    [
+        new XElement(_ns + "lockentry",
+            new XElement(_ns + "lockscope", new XElement(_ns + "exclusive")),
+            new XElement(_ns + "locktype", new XElement(_ns + "write"))),
+        new XElement(_ns + "lockentry",
+            new XElement(_ns + "lockscope", new XElement(_ns + "shared")),
+            new XElement(_ns + "locktype", new XElement(_ns + "write")))
+    ];
 
     /// <summary>
     /// 序列化 PROPFIND 响应
@@ -110,17 +121,7 @@ public static class WebDavSerializer
 
                 // supportedlock: RFC 4918 §15.4（class 2 必须）
                 AddPropIfRequested(prop_elements, "supportedlock",
-                    new object[]
-                    {
-                        new XElement(_ns + "lockentry",
-                            new XElement(_ns + "lockscope", new XElement(_ns + "exclusive")),
-                            new XElement(_ns + "locktype", new XElement(_ns + "write"))
-                        ),
-                        new XElement(_ns + "lockentry",
-                            new XElement(_ns + "lockscope", new XElement(_ns + "shared")),
-                            new XElement(_ns + "locktype", new XElement(_ns + "write"))
-                        )
-                    },
+                    _supported_lock_entries,
                     requested_props, mode, true);
 
                 // lockdiscovery: RFC 4918 §15.3（有活跃锁时才包含内容）
