@@ -51,6 +51,7 @@ public static class ManageEndpoints
         web.MapDelete("/api/manage/files", DeleteFile).RequireAuthorization();
         web.MapPost("/api/manage/files/move", MoveFile).RequireAuthorization();
         web.MapPost("/api/manage/files/mkdir", MkDir).RequireAuthorization();
+        web.MapPost("/api/manage/files/batch-delete", BatchDeleteFiles).RequireAuthorization();
 
         // -- User management --
         web.MapGet("/api/manage/users", ListUsers).RequireAuthorization();
@@ -256,6 +257,46 @@ public static class ManageEndpoints
         }
 
         return Json(new ApiResult<bool>().Error("目录已存在"), AppJsonSerializerContext.Default.ApiResultBoolean);
+    }
+
+    private static IResult BatchDeleteFiles(IWebHostEnvironment env, BatchDeleteQo input)
+    {
+        if (!_type_roots.TryGetValue(input.Type, out var root_name))
+            return Json(new ApiResult<int>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultInt32);
+
+        var base_dir = GetDataRoot(env);
+        var deleted = 0;
+        var errors = new List<string>();
+
+        foreach (var p in input.Paths)
+        {
+            if (string.IsNullOrWhiteSpace(p)) continue;
+            var full = NormalizePath(base_dir, root_name, p);
+            try
+            {
+                if (File.Exists(full))
+                {
+                    File.Delete(full);
+                    deleted++;
+                }
+                else if (Directory.Exists(full))
+                {
+                    if (Directory.EnumerateFileSystemEntries(full).Any())
+                    {
+                        errors.Add(p + " (目录不为空)");
+                        continue;
+                    }
+                    Directory.Delete(full, false);
+                    deleted++;
+                }
+            }
+            catch { errors.Add(p + " (删除失败)"); }
+        }
+
+        return Json(errors.Count == 0
+                ? new ApiResult<int>().Success(deleted)
+                : new ApiResult<int>().Error(string.Join("; ", errors)),
+            AppJsonSerializerContext.Default.ApiResultInt32);
     }
 
     #endregion

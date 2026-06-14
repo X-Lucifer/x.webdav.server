@@ -60,6 +60,8 @@ COPY --from=frontend /dist /app/wwwroot/admin
 ENV ASPNETCORE_URLS=http://+:8080
 ENV STATIC_ROOT=/app/wwwroot
 ENV DATA_DIR=/data
+ENV LANG=C.UTF-8
+ENV LC_ALL=C.UTF-8
 
 EXPOSE 8080
 

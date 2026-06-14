@@ -163,6 +163,11 @@ public abstract class DavMiddlewareBase : IMiddleware
         return "default";
     }
 
+    protected static string XmlToString(XDocument doc)
+    {
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + doc.ToString(SaveOptions.DisableFormatting);
+    }
+
     protected static string GetLocalPath(string basedir, string path)
     {
         path = path.TrimEnd('/');

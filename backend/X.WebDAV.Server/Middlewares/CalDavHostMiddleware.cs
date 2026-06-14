@@ -64,21 +64,19 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         Classify(string path_trimmed, string local_path)
     {
         var parts = path_trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var isDir = Directory.Exists(local_path);
 
         if (parts.Length == 1)
-            return (true, false, false); // 根不是 principal
+            return (true, false, false);
+
+        // 文件不是 collection，全部返回 false
+        if (!isDir)
+            return (false, false, false);
 
         if (parts.Length >= 3)
-            return (false, false, true); // ≥3 段必然是 calendar
+            return (false, false, true); // ≥3 段目录 → calendar
 
-        if (parts.Length == 2 && Directory.Exists(local_path))
-        {
-            // Radicale 风格：principal 目录也可同时是 calendar
-            var hasSubDirs = Directory.GetDirectories(local_path).Length > 0;
-            var hasIcs = Directory.GetFiles(local_path, "*.ics", SearchOption.TopDirectoryOnly).Length > 0;
-            return (false, hasSubDirs, hasIcs || !hasSubDirs);
-        }
-
+        // 2 段目录：永远是 principal（Radicale: /{user}/ 仅是 principal，不是 calendar）
         return (false, true, false);
     }
 
@@ -152,7 +150,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         var response = BuildPropFindResponse(context, base_dir, resources, mode, requested_props);
         context.Response.ContentType = "application/xml; charset=utf-8";
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;
-        await context.Response.WriteAsync(response.ToString(SaveOptions.DisableFormatting), token);
+        await context.Response.WriteAsync(XmlToString(response), token);
     }
 
     private XDocument BuildPropFindResponse(
@@ -187,11 +185,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                 var (is_root, is_principal, is_calendar) = Classify(path_trimmed, local_path);
 
                 if (is_root && !HasUserDirs(local_path))
-                {
                     is_principal = true;
-                    if (!is_calendar && Directory.GetFiles(local_path, "*.ics", SearchOption.TopDirectoryOnly).Length > 0)
-                        is_calendar = true;
-                }
 
                 var props = BuildResourceProps(res, is_root, is_principal, is_calendar,
                     principal_href, root_href, mode, requested_props);
@@ -239,9 +233,9 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         if (!res.IsCollection)
             AddProp(props, Ns + "getcontentlength", res.ContentLength.ToString(), mode, requested_props);
 
-        // getcontenttype
+        // getcontenttype — Radicale 使用 "text/calendar" 不含 charset
         if (!res.IsCollection)
-            AddProp(props, Ns + "getcontenttype", res.ContentType ?? DefaultContentType, mode, requested_props);
+            AddProp(props, Ns + "getcontenttype", "text/calendar", mode, requested_props);
 
         // creationdate
         AddProp(props, Ns + "creationdate", res.CreationDate.ToString("O"), mode, requested_props);
@@ -364,7 +358,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         context.Response.ContentType = "application/xml; charset=utf-8";
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;
-        await context.Response.WriteAsync(response.ToString(SaveOptions.DisableFormatting));
+        await context.Response.WriteAsync(XmlToString(response));
     }
 
     /// <summary>sync-collection REPORT</summary>
@@ -465,7 +459,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         var props = new List<object>
         {
             new XElement(Ns + "getetag", etag),
-            new XElement(Ns + "getcontenttype", DefaultContentType),
+            new XElement(Ns + "getcontenttype", "text/calendar"),
             new XElement(Ns + "getlastmodified", info.LastWriteTimeUtc.ToString("R")),
         };
 
@@ -665,8 +659,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         {
             var base_dir = Environment.GetEnvironmentVariable("DATA_DIR")
                           ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
-            var local_path = path_trimmed.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-            var full_path = Path.Combine(base_dir, local_path);
+            string full_path;
+            if (path_trimmed.StartsWith('/') && !path_trimmed.StartsWith(base_dir))
+            {
+                var local_path = path_trimmed.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+                full_path = Path.Combine(base_dir, local_path);
+            }
+            else
+            {
+                full_path = path_trimmed;
+            }
 
             if (!Directory.Exists(full_path)) return "0000000000000000";
 

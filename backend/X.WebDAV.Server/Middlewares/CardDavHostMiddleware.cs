@@ -47,22 +47,19 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         Classify(string path_trimmed, string local_path)
     {
         var parts = path_trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var isDir = Directory.Exists(local_path);
 
         if (parts.Length == 1)
-            return (true, false, false); // 根不是 principal
+            return (true, false, false);
+
+        // 文件不是 collection，全部返回 false
+        if (!isDir)
+            return (false, false, false);
 
         if (parts.Length >= 3)
-            return (false, false, true); // ≥3 段必然是 addressbook
+            return (false, false, true); // ≥3 段目录 → addressbook
 
-        if (parts.Length == 2 && Directory.Exists(local_path))
-        {
-            // Radicale 风格：principal 目录也可同时是 addressbook
-            var hasSubDirs = Directory.GetDirectories(local_path).Length > 0;
-            var hasVcf = Directory.GetFiles(local_path, "*.vcf", SearchOption.TopDirectoryOnly).Length > 0;
-            return (false, hasSubDirs, hasVcf || !hasSubDirs);
-        }
-
-        // 2 段且不存在 → 后续自动创建，默认为 principal
+        // 2 段目录：永远是 principal（Radicale: /{user}/ 仅是 principal，不是 addressbook）
         return (false, true, false);
     }
 
@@ -137,7 +134,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         var response = BuildPropFindResponse(context, base_dir, resources, mode, requested_props);
         context.Response.ContentType = "application/xml; charset=utf-8";
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;
-        await context.Response.WriteAsync(response.ToString(SaveOptions.DisableFormatting), token);
+        await context.Response.WriteAsync(XmlToString(response), token);
     }
 
     private XDocument BuildPropFindResponse(
@@ -171,13 +168,9 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                 var local_path = GetLocalPath(base_dir, path_trimmed);
                 var (is_root, is_principal, is_address_book) = Classify(path_trimmed, local_path);
 
-                // 根也是 principal 的兼容模式：当根下没有用户目录时，根兼作 principal + addressbook
+                // 根也是 principal 的兼容模式：当根下没有用户目录时，根兼作 principal
                 if (is_root && !HasUserDirs(local_path))
-                {
                     is_principal = true;
-                    if (!is_address_book && Directory.GetFiles(local_path, "*.vcf", SearchOption.TopDirectoryOnly).Length > 0)
-                        is_address_book = true;
-                }
 
                 var props = BuildResourceProps(res, is_root, is_principal, is_address_book,
                     principal_href, root_href, mode, requested_props);
@@ -226,9 +219,9 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         if (!res.IsCollection)
             AddProp(props, Ns + "getcontentlength", res.ContentLength.ToString(), mode, requested_props);
 
-        // getcontenttype（仅文件）
+        // getcontenttype（仅文件）— Radicale 使用 "text/vcard" 不含 charset
         if (!res.IsCollection)
-            AddProp(props, Ns + "getcontenttype", res.ContentType ?? DefaultContentType, mode, requested_props);
+            AddProp(props, Ns + "getcontenttype", "text/vcard", mode, requested_props);
 
         // creationdate
         AddProp(props, Ns + "creationdate", res.CreationDate.ToString("O"), mode, requested_props);
@@ -345,7 +338,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 
         context.Response.ContentType = "application/xml; charset=utf-8";
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;
-        await context.Response.WriteAsync(response.ToString(SaveOptions.DisableFormatting));
+        await context.Response.WriteAsync(XmlToString(response));
     }
 
     /// <summary>sync-collection REPORT（RFC 6578）</summary>
@@ -422,7 +415,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         var props = new List<object>
         {
             new XElement(Ns + "getetag", etag),
-            new XElement(Ns + "getcontenttype", DefaultContentType),
+            new XElement(Ns + "getcontenttype", "text/vcard"),
             new XElement(Ns + "getlastmodified", info.LastWriteTimeUtc.ToString("R")),
         };
 
@@ -542,7 +535,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                     var prop_part = content[idx..colon];
                     // 去除 folded line
                     var semi_idx = prop_part.IndexOf(';');
-                    var prop_name = semi_idx >= 0 ? prop_part[(prop_part.LastIndexOf(';') + 1)..] : prop_part;
+                    var prop_name = semi_idx >= 0 ? prop_part[..semi_idx] : prop_part;
                     // 处理行首可能有空格
                     prop_name = prop_name.TrimStart();
                     var value = content[(colon + 1)..line_end].Trim();
@@ -573,11 +566,21 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     {
         try
         {
-            // pathTrimmed 是 URL 路径（如 /carddav/admin/contacts），转为本地路径
             var base_dir = Environment.GetEnvironmentVariable("DATA_DIR")
                           ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
-            var local_path = path_trimmed.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-            var full_path = Path.Combine(base_dir, local_path);
+            // path可能是URL路径或本地路径，统一转换
+            string full_path;
+            if (path_trimmed.StartsWith('/') && !path_trimmed.StartsWith(base_dir))
+            {
+                // URL 路径：/carddav/admin/contacts → 本地路径
+                var local_path = path_trimmed.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+                full_path = Path.Combine(base_dir, local_path);
+            }
+            else
+            {
+                // 已是本地路径，直接使用
+                full_path = path_trimmed;
+            }
 
             if (!Directory.Exists(full_path)) return "0000000000000000";
 

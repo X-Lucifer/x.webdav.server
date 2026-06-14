@@ -19,16 +19,24 @@
             <n-breadcrumb-item v-for="(seg, i) in crumbs" :key="i" @click="goBreadcrumb(i)">{{ seg }}</n-breadcrumb-item>
           </n-breadcrumb>
           <n-space :size="[8, 8]" class="toolbar-actions" wrap>
-            <n-button size="small" type="primary" title="新建文件夹" @click="showMkdir = true; mkdirForm.name = ''"><template #icon><n-icon><AddOutline /></n-icon></template><span class="btn-text"> 新建文件夹</span></n-button>
-            <n-upload :show-file-list="false" :custom-request="handleUpload" :accept="uploadAccept" multiple>
-              <n-button size="small" title="上传"><template #icon><n-icon><CloudUploadOutline /></n-icon></template><span class="btn-text"> 上传</span></n-button>
-            </n-upload>
+            <template v-if="checkedRowKeys.length > 0">
+              <n-button size="small" @click="checkedRowKeys = []" quaternary>取消选择 ({{ checkedRowKeys.length }})</n-button>
+              <n-button size="small" type="error" @click="showBatchDelete = true"><template #icon><n-icon><TrashOutline /></n-icon></template><span class="btn-text"> 批量删除</span></n-button>
+            </template>
+            <template v-else>
+              <n-button size="small" type="primary" title="新建文件夹" @click="showMkdir = true; mkdirForm.name = ''"><template #icon><n-icon><AddOutline /></n-icon></template><span class="btn-text"> 新建文件夹</span></n-button>
+              <n-upload :show-file-list="false" :custom-request="handleUpload" :accept="uploadAccept" multiple>
+                <n-button size="small" title="上传"><template #icon><n-icon><CloudUploadOutline /></n-icon></template><span class="btn-text"> 上传</span></n-button>
+              </n-upload>
+              <n-button size="small" @click="selectAll" quaternary><span class="btn-text">全选</span></n-button>
+              <n-button size="small" @click="invertSelection" quaternary><span class="btn-text">反选</span></n-button>
+            </template>
           </n-space>
         </div>
       </n-card>
 
       <n-card size="small" class="table-card">
-        <n-data-table :columns="columns" :data="entries" :loading="loading" :row-key="rowKey" size="small" :scroll-x="700" />
+        <n-data-table :columns="columns" :data="entries" :loading="loading" :row-key="rowKey" v-model:checked-row-keys="checkedRowKeys" size="small" :scroll-x="700" />
         <div class="pagination-bar">
           <n-pagination v-model:page="page" v-model:page-size="pageSize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker show-quick-jumper @update:page="onPageChange" @update:page-size="onPageSizeChange" />
         </div>
@@ -65,6 +73,16 @@
         <n-space justify="end">
           <n-button @click="showDeleteFile = false" autofocus>取消</n-button>
           <n-button type="error" @click="confirmDeleteFile">删除</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <n-modal v-model:show="showBatchDelete" preset="dialog" title="批量删除" type="error" style="width: 420px;" :mask-closable="false">
+      <p>确认删除选中的 <strong>{{ checkedRowKeys.length }}</strong> 个项目？此操作不可撤销。</p>
+      <template #action>
+        <n-space justify="end">
+          <n-button @click="showBatchDelete = false" autofocus>取消</n-button>
+          <n-button type="error" :loading="batchDeleting" @click="confirmBatchDelete">删除</n-button>
         </n-space>
       </template>
     </n-modal>
@@ -111,6 +129,9 @@ const previewSrc = ref('')
 const previewFileName = ref('')
 const showDeleteFile = ref(false)
 const deleteFileTarget = ref<FileEntryVo | null>(null)
+const checkedRowKeys = ref<string[]>([])
+const showBatchDelete = ref(false)
+const batchDeleting = ref(false)
 let fetchSeq = 0
 
 const typeLabels: Record<string, string> = { webdav: '文件', caldav: '日历', carddav: '通讯录' }
@@ -142,6 +163,10 @@ function isTextFile(name: string) { return textExts.has(ext(name)) }
 const rowKey = (row: FileEntryVo) => row.name
 
 const columns: DataTableColumns<FileEntryVo> = [
+  {
+    type: 'selection',
+    disabled(row) { return row.isDirectory && !row.isEmpty }
+  },
   {
     title: '名称', key: 'name', minWidth: 160, ellipsis: true,
     render(row) {
@@ -187,12 +212,38 @@ async function fetchList() {
   } catch { message.error('加载失败') } finally { if (seq === fetchSeq) loading.value = false }
 }
 
-function onPageChange(p: number) { page.value = p; fetchList() }
-function onPageSizeChange(s: number) { pageSize.value = s; page.value = 1; fetchList() }
+function onPageChange(p: number) { page.value = p; checkedRowKeys.value = []; fetchList() }
+function onPageSizeChange(s: number) { pageSize.value = s; page.value = 1; checkedRowKeys.value = []; fetchList() }
 
-function enterItem(row: FileEntryVo) { if (row.isDirectory) { page.value = 1; currentPath.value = currentPath.value + '/' + row.name; fetchList() } }
-function goBreadcrumb(i: number) { page.value = 1; currentPath.value = '/' + crumbs.value.slice(0, i + 1).join('/'); fetchList() }
-function goRoot() { page.value = 1; currentPath.value = ''; fetchList() }
+function enterItem(row: FileEntryVo) { if (row.isDirectory) { page.value = 1; currentPath.value = currentPath.value + '/' + row.name; checkedRowKeys.value = []; fetchList() } }
+function goBreadcrumb(i: number) { page.value = 1; currentPath.value = '/' + crumbs.value.slice(0, i + 1).join('/'); checkedRowKeys.value = []; fetchList() }
+function goRoot() { page.value = 1; currentPath.value = ''; checkedRowKeys.value = []; fetchList() }
+
+function selectAll() {
+  checkedRowKeys.value = entries.value.filter(e => !e.isDirectory || e.isEmpty).map(e => e.name)
+}
+function invertSelection() {
+  const selectable = entries.value.filter(e => !e.isDirectory || e.isEmpty).map(e => e.name)
+  checkedRowKeys.value = selectable.filter(k => !checkedRowKeys.value.includes(k))
+}
+
+async function confirmBatchDelete() {
+  if (checkedRowKeys.value.length === 0) return
+  batchDeleting.value = true
+  try {
+    const paths = checkedRowKeys.value.map(k => currentPath.value + '/' + k)
+    const res = await apiPost<number>('/api/manage/files/batch-delete', { type: fileType.value, paths })
+    if (res.code === 1) {
+      message.success(`已删除 ${res.data} 项`)
+      checkedRowKeys.value = []
+      showBatchDelete.value = false
+      await fetchList()
+    } else {
+      message.error(res.message || '删除失败')
+    }
+  } catch { message.error('批量删除失败') }
+  finally { batchDeleting.value = false }
+}
 
 async function createDir() {
   try {
@@ -243,8 +294,9 @@ async function previewFile(row: FileEntryVo) {
   }
 }
 async function previewImage(row: FileEntryVo) {
-  const url = '/api/manage/files/raw?type=' + fileType.value + '&path=' + currentPath.value + '/' + row.name
-  const res = await http.get(url, { responseType: 'blob' })
+  const url = '/api/manage/files/raw'
+  const params = { type: fileType.value, path: currentPath.value + '/' + row.name }
+  const res = await http.get(url, { responseType: 'blob', params })
   if (previewSrc.value) {
     URL.revokeObjectURL(previewSrc.value)
   }
@@ -280,7 +332,7 @@ async function handleUpload({ file: fileInfo, onFinish, onError }: any) {
   uploadingCount++
   try {
     const fd = new FormData(); fd.append('file', rawFile, fileInfo.name)
-    await apiUpload('/api/manage/files/upload?type=' + fileType.value + '&path=' + currentPath.value, fd)
+    await apiUpload('/api/manage/files/upload', fd, { type: fileType.value, path: currentPath.value })
     onFinish?.()
   } catch {
     onError?.()
