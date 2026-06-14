@@ -342,7 +342,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleMakeCollection(HttpContext context, string base_dir)
+    protected virtual async Task HandleMakeCollection(HttpContext context, string base_dir)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (!Directory.Exists(path))

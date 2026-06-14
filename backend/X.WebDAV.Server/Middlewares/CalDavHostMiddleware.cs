@@ -39,6 +39,20 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         return await base.HandleMethodDispatch(method, context, base_dir, token);
     }
 
+    protected override async Task HandleMakeCollection(HttpContext context, string base_dir)
+    {
+        var req_path = context.Request.Path.Value?.TrimEnd('/') ?? "";
+        if (req_path.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
+            !req_path[(DavPath.Length + 1)..].Contains('/'))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            await context.Response.CompleteAsync();
+            return;
+        }
+
+        await base.HandleMakeCollection(context, base_dir);
+    }
+
     #region PROPFIND
 
     protected override async Task HandlePropFind(HttpContext context, string base_dir, CancellationToken token)
@@ -144,16 +158,19 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             {
                 var prop_elements = new List<object>();
 
+                var path_trimmed = resource.Path.TrimEnd('/');
                 var is_root = resource.IsCollection &&
-                              string.Equals(resource.Path.TrimEnd('/'), DavPath,
-                                  StringComparison.OrdinalIgnoreCase);
+                              string.Equals(path_trimmed, DavPath, StringComparison.OrdinalIgnoreCase);
+                var is_calendar = resource.IsCollection && (is_root ||
+                    (path_trimmed.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
+                     !path_trimmed[(DavPath.Length + 1)..].Contains('/')));
                 var display_name = is_root ? "Calendar" : resource.Name;
 
                 AddPropIfRequested(prop_elements, Ns + "displayname", display_name, requested_props, mode);
                 if (resource.IsCollection)
                 {
                     var res_type_children = new List<XElement> { new(Ns + "collection") };
-                    if (is_root) res_type_children.Add(new(_cns + "calendar"));
+                    if (is_calendar) res_type_children.Add(new(_cns + "calendar"));
                     AddPropIfRequested(prop_elements, Ns + "resourcetype",
                         res_type_children.ToArray(), requested_props, mode);
                 }
@@ -192,13 +209,18 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                             new XElement(Ns + "timeout", "Second-3600"),
                             new XElement(Ns + "locktoken", new XElement(Ns + "href", resource.LockToken)))));
 
-                if (resource.IsCollection && is_root)
+                if (resource.IsCollection && is_calendar)
                 {
-                    AddPropIfRequested(prop_elements, Ns + "current-user-principal",
-                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                    AddPropIfRequested(prop_elements, _cns + "calendar-home-set",
-                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                    AddPropIfRequested(prop_elements, _cns + "calendar-description", "Calendar", requested_props, mode);
+                    if (is_root)
+                    {
+                        AddPropIfRequested(prop_elements, Ns + "current-user-principal",
+                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                        AddPropIfRequested(prop_elements, _cns + "calendar-home-set",
+                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                    }
+
+                    AddPropIfRequested(prop_elements, _cns + "calendar-description",
+                        is_root ? "Calendar" : resource.Name, requested_props, mode);
                     AddPropIfRequested(prop_elements, _cns + "supported-calendar-component-set",
                         new XElement(_cns + "comp", new XAttribute("name", "VEVENT")),
                         requested_props, mode);
@@ -385,8 +407,15 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         if (File.Exists(file_path))
         {
-            var cal_data = File.ReadAllText(file_path);
-            prop_elements.Add(new XElement(_cns + "calendar-data", new XCData(cal_data)));
+            try
+            {
+                var cal_data = File.ReadAllText(file_path);
+                prop_elements.Add(new XElement(_cns + "calendar-data", new XCData(cal_data)));
+            }
+            catch
+            {
+                // 文件读取失败（编码问题等），跳过
+            }
         }
 
         return new XElement(Ns + "response",

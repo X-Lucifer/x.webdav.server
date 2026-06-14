@@ -17,6 +17,20 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     {
     }
 
+    protected override async Task HandleMakeCollection(HttpContext context, string base_dir)
+    {
+        var req_path = context.Request.Path.Value?.TrimEnd('/') ?? "";
+        if (req_path.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
+            !req_path[(DavPath.Length + 1)..].Contains('/'))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            await context.Response.CompleteAsync();
+            return;
+        }
+
+        await base.HandleMakeCollection(context, base_dir);
+    }
+
     #region PROPFIND
 
     protected override async Task HandlePropFind(HttpContext context, string base_dir, CancellationToken token)
@@ -118,16 +132,19 @@ public class CardDavHostMiddleware : DavMiddlewareBase
             {
                 var prop_elements = new List<object>();
 
+                var path_trimmed = resource.Path.TrimEnd('/');
                 var is_root = resource.IsCollection &&
-                              string.Equals(resource.Path.TrimEnd('/'), DavPath,
-                                  StringComparison.OrdinalIgnoreCase);
+                              string.Equals(path_trimmed, DavPath, StringComparison.OrdinalIgnoreCase);
+                var is_addressbook = resource.IsCollection && (is_root ||
+                    (path_trimmed.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
+                     !path_trimmed[(DavPath.Length + 1)..].Contains('/')));
                 var display_name = is_root ? "Contacts" : resource.Name;
 
                 AddPropIfRequested(prop_elements, Ns + "displayname", display_name, requested_props, mode);
                 if (resource.IsCollection)
                 {
                     var res_type_children = new List<XElement> { new(Ns + "collection") };
-                    if (is_root) res_type_children.Add(new(_cns + "addressbook"));
+                    if (is_addressbook) res_type_children.Add(new(_cns + "addressbook"));
                     AddPropIfRequested(prop_elements, Ns + "resourcetype",
                         res_type_children.ToArray(), requested_props, mode);
                 }
@@ -166,14 +183,18 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                             new XElement(Ns + "timeout", "Second-3600"),
                             new XElement(Ns + "locktoken", new XElement(Ns + "href", resource.LockToken)))));
 
-                if (resource.IsCollection && is_root)
+                if (resource.IsCollection && is_addressbook)
                 {
-                    AddPropIfRequested(prop_elements, Ns + "current-user-principal",
-                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                    AddPropIfRequested(prop_elements, _cns + "addressbook-home-set",
-                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                    AddPropIfRequested(prop_elements, _cns + "addressbook-description", "Address Book", requested_props,
-                        mode);
+                    if (is_root)
+                    {
+                        AddPropIfRequested(prop_elements, Ns + "current-user-principal",
+                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                        AddPropIfRequested(prop_elements, _cns + "addressbook-home-set",
+                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                    }
+
+                    AddPropIfRequested(prop_elements, _cns + "addressbook-description",
+                        is_root ? "Address Book" : resource.Name, requested_props, mode);
                     AddPropIfRequested(prop_elements, _cns + "supported-address-data",
                         new XElement(_cns + "address-data-type", new XAttribute("content-type", "text/vcard"),
                             new XAttribute("version", "4.0")),
@@ -347,8 +368,15 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 
         if (File.Exists(file_path))
         {
-            var addr_data = File.ReadAllText(file_path);
-            prop_elements.Add(new XElement(_cns + "address-data", new XCData(addr_data)));
+            try
+            {
+                var addr_data = File.ReadAllText(file_path);
+                prop_elements.Add(new XElement(_cns + "address-data", new XCData(addr_data)));
+            }
+            catch
+            {
+                // 文件读取失败（编码问题等），跳过
+            }
         }
 
         return new XElement(Ns + "response",
