@@ -321,9 +321,16 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     protected override async Task HandleReport(HttpContext context, string base_dir)
     {
         var dir_path = GetLocalPath(base_dir, context.Request.Path);
+        
+        // 如果路径是文件，取父目录作为集合路径（REPORT 应对集合发送）
+        if (File.Exists(dir_path))
+            dir_path = Path.GetDirectoryName(dir_path) ?? dir_path;
+        
         if (!Directory.Exists(dir_path))
         {
-            Directory.CreateDirectory(dir_path);
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            await context.Response.CompleteAsync();
+            return;
         }
 
         var (report_type, report_doc) = await ParseReportBody(context);
@@ -416,7 +423,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         {
             new XElement(Ns + "getetag", etag),
             new XElement(Ns + "getcontenttype", "text/vcard"),
-            new XElement(Ns + "getlastmodified", info.LastWriteTimeUtc.ToString("R")),
         };
 
         try
