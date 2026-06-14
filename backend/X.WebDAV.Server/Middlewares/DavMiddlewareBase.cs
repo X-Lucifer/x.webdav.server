@@ -215,7 +215,7 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     protected static string ComputeETag(DateTime last_write_time, long length)
     {
-        return "W/\"" + last_write_time.Ticks.ToString("x") + "-" + length.ToString("x") + "\"";
+        return "\"" + last_write_time.Ticks.ToString("x") + "-" + length.ToString("x") + "\"";
     }
 
     protected static (string mode, HashSet<string> props) ParsePropFindBody(HttpContext context)
