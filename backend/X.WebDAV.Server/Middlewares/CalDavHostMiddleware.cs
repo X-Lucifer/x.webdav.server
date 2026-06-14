@@ -466,7 +466,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         try
         {
             var content = File.ReadAllText(file_path);
-            props.Add(new XElement(_c + "calendar-data", new XCData(content)));
+            props.Add(new XElement(_c + "calendar-data", content));
         }
         catch { }
 

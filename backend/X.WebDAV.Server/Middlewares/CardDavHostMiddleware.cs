@@ -422,7 +422,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         try
         {
             var content = File.ReadAllText(file_path);
-            props.Add(new XElement(_cr + "address-data", new XCData(content)));
+            props.Add(new XElement(_cr + "address-data", content));
         }
         catch
         {
