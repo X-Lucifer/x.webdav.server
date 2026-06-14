@@ -9,6 +9,7 @@ using X.WebDAV.Server.Models.Dtos;
 using X.WebDAV.Server.Services;
 
 namespace X.WebDAV.Server.Endpoints;
+// ReSharper disable InconsistentNaming
 
 public static class ManageEndpoints
 {
@@ -63,7 +64,7 @@ public static class ManageEndpoints
     #region File Management
 
     private static IResult ListFiles(IWebHostEnvironment env, string path = "", string type = "webdav", int page = 1,
-        int page_size = 20)
+        int pageSize = 20)
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
             return Json(new ApiResult<FileListVo>().Error("不支持的类型"),
@@ -78,12 +79,12 @@ public static class ManageEndpoints
             Directory.CreateDirectory(dir_path);
             return Json(
                 new ApiResult<FileListVo>().Success(new FileListVo
-                    { Entries = [], Total = 0, Page = 1, PageSize = page_size }),
+                    { Entries = [], Total = 0, Page = 1, PageSize = pageSize }),
                 AppJsonSerializerContext.Default.ApiResultFileListVo);
         }
 
         if (page < 1) page = 1;
-        if (page_size < 1) page_size = 20;
+        if (pageSize < 1) pageSize = 20;
 
         var all_entries = new List<FileEntryVo>();
         var dir_info = new DirectoryInfo(dir_path);
@@ -110,11 +111,11 @@ public static class ManageEndpoints
         });
 
         var total = all_entries.Count;
-        var entries = all_entries.Skip((page - 1) * page_size).Take(page_size).ToList();
+        var entries = all_entries.Skip((page - 1) * pageSize).Take(pageSize).ToList();
 
         return Json(
             new ApiResult<FileListVo>().Success(new FileListVo
-                { Entries = entries, Total = total, Page = page, PageSize = page_size }),
+                { Entries = entries, Total = total, Page = page, PageSize = pageSize }),
             AppJsonSerializerContext.Default.ApiResultFileListVo);
     }
 
@@ -171,21 +172,27 @@ public static class ManageEndpoints
         string type = "webdav")
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-            return Json(new ApiResult<bool>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultBoolean);
+            return Json(new ApiResult<int>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultInt32);
 
         var form = await ctx.Request.ReadFormAsync();
-        var file = form.Files.FirstOrDefault();
-        if (file == null || file.Length == 0)
-            return Json(new ApiResult<bool>().Error("请选择文件"), AppJsonSerializerContext.Default.ApiResultBoolean);
+        if (form.Files.Count == 0)
+            return Json(new ApiResult<int>().Error("请选择文件"), AppJsonSerializerContext.Default.ApiResultInt32);
 
         var base_dir = GetDataRoot(env);
         var dir_path = NormalizePath(base_dir, root_name, path);
-        var file_path = Path.Combine(dir_path, file.FileName);
-        EnsureParentDir(file_path);
 
-        await using var stream = new FileStream(file_path, FileMode.Create);
-        await file.CopyToAsync(stream);
-        return Json(new ApiResult<bool>().Success(true), AppJsonSerializerContext.Default.ApiResultBoolean);
+        var count = 0;
+        foreach (var file in form.Files)
+        {
+            if (file.Length == 0) continue;
+            var file_path = Path.Combine(dir_path, file.FileName);
+            EnsureParentDir(file_path);
+            await using var stream = new FileStream(file_path, FileMode.Create);
+            await file.CopyToAsync(stream);
+            count++;
+        }
+
+        return Json(new ApiResult<int>().Success(count), AppJsonSerializerContext.Default.ApiResultInt32);
     }
 
     private static IResult DeleteFile(IWebHostEnvironment env, string path = "", string type = "webdav")

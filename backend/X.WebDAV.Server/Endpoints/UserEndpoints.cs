@@ -8,6 +8,7 @@ using X.WebDAV.Server.Models.Dtos;
 using X.WebDAV.Server.Services;
 
 namespace X.WebDAV.Server.Endpoints;
+// ReSharper disable InconsistentNaming
 
 public static class UserEndpoints
 {

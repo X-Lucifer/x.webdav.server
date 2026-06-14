@@ -51,18 +51,18 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         if (parts.Length == 1)
             return (true, false, false); // 根不是 principal
 
+        if (parts.Length >= 3)
+            return (false, false, true); // ≥3 段必然是 addressbook
+
         if (parts.Length == 2 && Directory.Exists(local_path))
         {
-            if (Directory.GetDirectories(local_path).Length > 0)
-                return (false, true, false);
-            if (Directory.GetFiles(local_path, "*.vcf", SearchOption.TopDirectoryOnly).Length > 0)
-                return (false, false, true);
+            // Radicale 风格：principal 目录也可同时是 addressbook
+            var hasSubDirs = Directory.GetDirectories(local_path).Length > 0;
+            var hasVcf = Directory.GetFiles(local_path, "*.vcf", SearchOption.TopDirectoryOnly).Length > 0;
+            return (false, hasSubDirs, hasVcf || !hasSubDirs);
         }
 
-        // 默认：≥3 段 ⇨ addressbook；2 段且不存在 ⇨ 后续自动创建后判定为 principal
-        if (parts.Length >= 3)
-            return (false, false, true);
-
+        // 2 段且不存在 → 后续自动创建，默认为 principal
         return (false, true, false);
     }
 
@@ -171,9 +171,13 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                 var local_path = GetLocalPath(base_dir, path_trimmed);
                 var (is_root, is_principal, is_address_book) = Classify(path_trimmed, local_path);
 
-                // 根也是 principal 的兼容模式：当根下没有用户目录时，根兼作 principal
+                // 根也是 principal 的兼容模式：当根下没有用户目录时，根兼作 principal + addressbook
                 if (is_root && !HasUserDirs(local_path))
+                {
                     is_principal = true;
+                    if (!is_address_book && Directory.GetFiles(local_path, "*.vcf", SearchOption.TopDirectoryOnly).Length > 0)
+                        is_address_book = true;
+                }
 
                 var props = BuildResourceProps(res, is_root, is_principal, is_address_book,
                     principal_href, root_href, mode, requested_props);
@@ -257,12 +261,16 @@ public class CardDavHostMiddleware : DavMiddlewareBase
             props.Add(new XElement(Ns + "current-user-privilege-set",
                 new XElement(Ns + "privilege", new XElement(Ns + "all"))));
 
-        // ----- principal 属性（Radicale 风格）-----
-        if (is_principal)
+        // current-user-principal — Radicale: 根和 principal 都返回
+        if (is_root || is_principal)
         {
             AddProp(props, Ns + "current-user-principal",
                 new XElement(Ns + "href", principal_href), mode, requested_props);
+        }
 
+        // ----- principal 属性（Radicale 风格）-----
+        if (is_principal)
+        {
             AddProp(props, _cr + "addressbook-home-set",
                 new XElement(Ns + "href", principal_href), mode, requested_props);
 

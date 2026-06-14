@@ -68,16 +68,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         if (parts.Length == 1)
             return (true, false, false); // 根不是 principal
 
+        if (parts.Length >= 3)
+            return (false, false, true); // ≥3 段必然是 calendar
+
         if (parts.Length == 2 && Directory.Exists(local_path))
         {
-            if (Directory.GetDirectories(local_path).Length > 0)
-                return (false, true, false);
-            if (Directory.GetFiles(local_path, "*.ics", SearchOption.TopDirectoryOnly).Length > 0)
-                return (false, false, true);
+            // Radicale 风格：principal 目录也可同时是 calendar
+            var hasSubDirs = Directory.GetDirectories(local_path).Length > 0;
+            var hasIcs = Directory.GetFiles(local_path, "*.ics", SearchOption.TopDirectoryOnly).Length > 0;
+            return (false, hasSubDirs, hasIcs || !hasSubDirs);
         }
-
-        if (parts.Length >= 3)
-            return (false, false, true);
 
         return (false, true, false);
     }
@@ -187,7 +187,11 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                 var (is_root, is_principal, is_calendar) = Classify(path_trimmed, local_path);
 
                 if (is_root && !HasUserDirs(local_path))
+                {
                     is_principal = true;
+                    if (!is_calendar && Directory.GetFiles(local_path, "*.ics", SearchOption.TopDirectoryOnly).Length > 0)
+                        is_calendar = true;
+                }
 
                 var props = BuildResourceProps(res, is_root, is_principal, is_calendar,
                     principal_href, root_href, mode, requested_props);
@@ -269,12 +273,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             props.Add(new XElement(Ns + "current-user-privilege-set",
                 new XElement(Ns + "privilege", new XElement(Ns + "all"))));
 
-        // ----- principal 属性 -----
-        if (is_principal)
+        // current-user-principal — Radicale: 根和 principal 都返回
+        if (is_root || is_principal)
         {
             AddProp(props, Ns + "current-user-principal",
                 new XElement(Ns + "href", principal_href), mode, requested_props);
+        }
 
+        // ----- principal 属性 -----
+        if (is_principal)
+        {
             AddProp(props, _c + "calendar-home-set",
                 new XElement(Ns + "href", principal_href), mode, requested_props);
 

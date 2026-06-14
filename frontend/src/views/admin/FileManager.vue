@@ -20,7 +20,7 @@
           </n-breadcrumb>
           <n-space :size="[8, 8]" class="toolbar-actions" wrap>
             <n-button size="small" type="primary" title="新建文件夹" @click="showMkdir = true; mkdirForm.name = ''"><template #icon><n-icon><AddOutline /></n-icon></template><span class="btn-text"> 新建文件夹</span></n-button>
-            <n-upload :show-file-list="false" :custom-request="handleUpload" :accept="uploadAccept">
+            <n-upload :show-file-list="false" :custom-request="handleUpload" :accept="uploadAccept" multiple>
               <n-button size="small" title="上传"><template #icon><n-icon><CloudUploadOutline /></n-icon></template><span class="btn-text"> 上传</span></n-button>
             </n-upload>
           </n-space>
@@ -30,7 +30,7 @@
       <n-card size="small" class="table-card">
         <n-data-table :columns="columns" :data="entries" :loading="loading" :row-key="rowKey" size="small" :scroll-x="700" />
         <div class="pagination-bar">
-          <n-pagination v-model:page="page" :page-size="pageSize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker show-quick-jumper @update:page="onPageChange" @update:page-size="onPageSizeChange" />
+          <n-pagination v-model:page="page" v-model:page-size="pageSize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker show-quick-jumper @update:page="onPageChange" @update:page-size="onPageSizeChange" />
         </div>
       </n-card>
     </n-space>
@@ -266,16 +266,30 @@ onUnmounted(() => {
     URL.revokeObjectURL(previewSrc.value)
   }
 })
-async function handleUpload({ file: fileInfo }: { file: { file: File; name: string } }) {
+let uploadingCount = 0
+
+async function handleUpload({ file: fileInfo, onFinish, onError }: any) {
   const rawFile = fileInfo.file
-  if (!rawFile) return
+  if (!rawFile) { onError?.(); return }
   if (rawFile.size === 0) {
-    message.warning('不能上传空文件')
+    message.warning('不能上传空文件: ' + fileInfo.name)
+    onError?.()
     return
   }
-  const fd = new FormData(); fd.append('file', rawFile, fileInfo.name)
-  await apiUpload('/api/manage/files/upload?type=' + fileType.value + '&path=' + currentPath.value, fd)
-  await fetchList()
+
+  uploadingCount++
+  try {
+    const fd = new FormData(); fd.append('file', rawFile, fileInfo.name)
+    await apiUpload('/api/manage/files/upload?type=' + fileType.value + '&path=' + currentPath.value, fd)
+    onFinish?.()
+  } catch {
+    onError?.()
+  } finally {
+    uploadingCount--
+    if (uploadingCount <= 0) {
+      await fetchList()
+    }
+  }
 }
 function truncateMiddle(text: string, maxLen = 25): string {
   if (text.length <= maxLen) return text

@@ -19,7 +19,7 @@ public class BasicAuthenticationMiddleware(
 {
     private const string Scheme = "Basic";
 
-    private static readonly string[] _auth_paths = ["/webdav", "/caldav", "/carddav"];
+    private static readonly string[] _auth_paths = ["/webdav", "/caldav", "/carddav", "/.well-known/carddav", "/.well-known/caldav"];
 
     /// <inheritdoc />
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)

@@ -102,6 +102,7 @@ public class ApiResult<T> : ApiResult
 [JsonSerializable(typeof(ApiResult))]
 [JsonSerializable(typeof(ApiResult<LoginVo>))]
 [JsonSerializable(typeof(ApiResult<bool>))]
+[JsonSerializable(typeof(ApiResult<int>))]
 [JsonSerializable(typeof(ApiResult<List<UserVo>>))]
 [JsonSerializable(typeof(ApiResult<UserVo>))]
 [JsonSerializable(typeof(ApiResult<List<FileEntryVo>>))]
