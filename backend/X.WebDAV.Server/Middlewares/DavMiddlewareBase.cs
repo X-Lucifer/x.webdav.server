@@ -137,6 +137,27 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     #region Helpers
 
+    protected static string GetUserName(HttpContext context)
+    {
+        if (context.Items.TryGetValue("DavUser", out var user) && user is string s)
+            return s;
+        // fallback: extract from Authorization header
+        var auth = context.Request.Headers.Authorization.ToString();
+        if (auth.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var decoded = System.Text.Encoding.UTF8.GetString(
+                    Convert.FromBase64String(auth["Basic ".Length..].Trim()));
+                var colon = decoded.IndexOf(':');
+                if (colon >= 0) return decoded[..colon];
+            }
+            catch { }
+        }
+
+        return "default";
+    }
+
     protected static string GetLocalPath(string basedir, string path)
     {
         path = path.TrimEnd('/');

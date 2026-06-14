@@ -162,15 +162,6 @@ public class Program
                 Directory.CreateDirectory(path);
             }
         }
-
-        foreach (var dav in new[] { "caldav", "carddav" })
-        {
-            var default_path = Path.Combine(base_dir, dav, "default");
-            if (!Directory.Exists(default_path))
-            {
-                Directory.CreateDirectory(default_path);
-            }
-        }
     }
 
     private static async Task InitDatabase(string config)

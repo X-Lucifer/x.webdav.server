@@ -73,6 +73,7 @@ public class BasicAuthenticationMiddleware(
                     return;
                 }
 
+                context.Items["DavUser"] = username;
                 await next(context);
             }
             else
