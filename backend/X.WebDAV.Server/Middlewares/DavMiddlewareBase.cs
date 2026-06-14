@@ -55,17 +55,6 @@ public abstract class DavMiddlewareBase : IMiddleware
             return;
         }
 
-        // Radicale 风格：访问根路径时重定向到用户主体
-        var reqPath = (context.Request.Path.Value ?? "").TrimEnd('/');
-        if (string.Equals(reqPath, DavPath, StringComparison.OrdinalIgnoreCase))
-        {
-            var user = GetUserName(context);
-            var target = DavPath + "/" + user + "/";
-            var qs = context.Request.QueryString.Value;
-            context.Response.Redirect(target + (string.IsNullOrEmpty(qs) ? "" : qs), true);
-            return;
-        }
-
         var base_dir = Environment.GetEnvironmentVariable("DATA_DIR");
         if (string.IsNullOrWhiteSpace(base_dir))
             base_dir = _env.WebRootPath ?? _env.ContentRootPath;
