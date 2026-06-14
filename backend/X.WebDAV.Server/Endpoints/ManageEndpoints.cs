@@ -4,6 +4,7 @@
 //  ---- Author：Lucifer
 //  ------ Date：2025/06/12
 
+using System.Collections.Frozen;
 using X.WebDAV.Server.Models.Dtos;
 using X.WebDAV.Server.Services;
 
@@ -11,12 +12,29 @@ namespace X.WebDAV.Server.Endpoints;
 
 public static class ManageEndpoints
 {
-    private static readonly Dictionary<string, string> _type_roots = new()
+    private static readonly FrozenDictionary<string, string> _type_roots = new Dictionary<string, string>
     {
         ["webdav"] = "webdav",
         ["caldav"] = "caldav",
         ["carddav"] = "carddav"
-    };
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    private static readonly FrozenDictionary<string, string> _content_types = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        [".ics"] = "text/calendar",
+        [".vcf"] = "text/vcard",
+        [".vcard"] = "text/vcard",
+        [".txt"] = "text/plain",
+        [".html"] = "text/html",
+        [".htm"] = "text/html",
+        [".json"] = "application/json",
+        [".xml"] = "application/xml",
+        [".pdf"] = "application/pdf",
+        [".png"] = "image/png",
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".gif"] = "image/gif"
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     public static IApplicationBuilder UseManageEndpoint(this IApplicationBuilder app)
     {
@@ -53,7 +71,7 @@ public static class ManageEndpoints
 
         if (!Directory.Exists(dir_path))
         {
-            Directory.CreateDirectory(dir_path!);
+            Directory.CreateDirectory(dir_path);
             return Json(new ApiResult<FileListVo>().Success(new FileListVo { Entries = [], Total = 0, Page = 1, PageSize = page_size }), AppJsonSerializerContext.Default.ApiResultFileListVo);
         }
 
@@ -61,19 +79,19 @@ public static class ManageEndpoints
         if (page_size < 1) page_size = 20;
 
         var all_entries = new List<FileEntryVo>();
-        foreach (var entry in Directory.GetFileSystemEntries(dir_path))
+        var dir_info = new DirectoryInfo(dir_path);
+        foreach (var entry in dir_info.EnumerateFileSystemInfos())
         {
-            var is_dir = Directory.Exists(entry);
-            var info = is_dir ? new DirectoryInfo(entry) : new FileInfo(entry) as FileSystemInfo;
-            var size = is_dir ? 0 : ((FileInfo)info).Length;
-            var isEmpty = !is_dir || !Directory.EnumerateFileSystemEntries(entry).Any();
+            var is_dir = entry is DirectoryInfo;
+            var size = is_dir ? 0 : ((FileInfo)entry).Length;
+            var isEmpty = !is_dir || !((DirectoryInfo)entry).EnumerateFileSystemInfos().Any();
             all_entries.Add(new FileEntryVo
             {
-                Name = info.Name,
+                Name = entry.Name,
                 IsDirectory = is_dir,
                 Size = size,
-                LastModified = info.LastWriteTime.ToString("O"),
-                ContentType = is_dir ? null : GetContentType(info.Name),
+                LastModified = entry.LastWriteTime.ToString("O"),
+                ContentType = is_dir ? null : GetContentType(entry.Name),
                 IsEmpty = isEmpty
             });
         }
@@ -290,21 +308,8 @@ public static class ManageEndpoints
 
     private static string GetContentType(string file_name)
     {
-        var ext = Path.GetExtension(file_name).ToLowerInvariant();
-        return ext switch
-        {
-            ".ics" => "text/calendar",
-            ".vcf" or ".vcard" => "text/vcard",
-            ".txt" => "text/plain",
-            ".html" or ".htm" => "text/html",
-            ".json" => "application/json",
-            ".xml" => "application/xml",
-            ".pdf" => "application/pdf",
-            ".png" => "image/png",
-            ".jpg" or ".jpeg" => "image/jpeg",
-            ".gif" => "image/gif",
-            _ => "application/octet-stream"
-        };
+        var ext = Path.GetExtension(file_name);
+        return _content_types.TryGetValue(ext, out var ct) ? ct : "application/octet-stream";
     }
 
     #endregion

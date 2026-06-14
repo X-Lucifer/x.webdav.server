@@ -5,6 +5,7 @@
 //  ------ Date：2025/04/05 16:34
 
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Xml.Linq;
 using X.WebDAV.Server.Models;
 
@@ -18,6 +19,11 @@ public class WebDavHostMiddleware : IMiddleware
     private const string DavPath = "/webdav";
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<WebDavHostMiddleware> _logger;
+
+    private static readonly FrozenSet<string> _supported_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 锁存储（跨请求共享）
@@ -45,10 +51,6 @@ public class WebDavHostMiddleware : IMiddleware
     /// <inheritdoc />
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        var all_methods = new List<string>
-        {
-            "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH"
-        };
         if (!context.Request.Path.StartsWithSegments(DavPath))
         {
             await next(context);
@@ -66,7 +68,7 @@ public class WebDavHostMiddleware : IMiddleware
         }
         var cancel_token = context.RequestAborted;
         var method = context.Request.Method;
-        if (!all_methods.Contains(method, StringComparer.OrdinalIgnoreCase))
+        if (!_supported_methods.Contains(method))
         {
             await next(context);
         }

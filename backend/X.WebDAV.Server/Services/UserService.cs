@@ -22,6 +22,7 @@ public class UserService(
     ILogger<UserService> logger)
     : IUserService
 {
+    private static readonly JwtSecurityTokenHandler _token_handler = new();
     /// <inheritdoc />
     public async Task<ApiResult<LoginVo>> LoginAsync(LoginQo input)
     {
@@ -244,9 +245,8 @@ public class UserService(
             Expires = expires,
             SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
         };
-        var handler = new JwtSecurityTokenHandler();
-        var token = handler.CreateToken(token_descriptor);
-        return handler.WriteToken(token);
+        var token = _token_handler.CreateToken(token_descriptor);
+        return _token_handler.WriteToken(token);
     }
 
     private static AppUser ReadUser(SqliteDataReader reader)

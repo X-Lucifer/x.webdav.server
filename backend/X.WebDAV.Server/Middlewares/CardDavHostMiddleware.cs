@@ -5,7 +5,7 @@
 //  ------ Date：2025/06/12
 
 using System.Collections.Concurrent;
-using System.Text.RegularExpressions;
+using System.Collections.Frozen;
 using System.Xml.Linq;
 using X.WebDAV.Server.Models;
 
@@ -19,6 +19,11 @@ public class CardDavHostMiddleware : IMiddleware
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<CardDavHostMiddleware> _logger;
 
+    private static readonly FrozenSet<string> _supported_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     private static readonly ConcurrentDictionary<string, List<LockInfo>> _locks = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, Dictionary<string, string>> _dead_properties = new(StringComparer.OrdinalIgnoreCase);
 
@@ -30,10 +35,6 @@ public class CardDavHostMiddleware : IMiddleware
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        var all_methods = new List<string>
-        {
-            "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH"
-        };
         if (!context.Request.Path.StartsWithSegments(DavPath))
         {
             await next(context);
@@ -50,7 +51,7 @@ public class CardDavHostMiddleware : IMiddleware
 
         var cancel_token = context.RequestAborted;
         var method = context.Request.Method;
-        if (!all_methods.Contains(method, StringComparer.OrdinalIgnoreCase))
+        if (!_supported_methods.Contains(method))
         {
             await next(context);
         }
@@ -660,19 +661,23 @@ public class CardDavHostMiddleware : IMiddleware
     {
         try
         {
-            var text = File.ReadAllText(vcf_path);
-            foreach (var (prop_name, match_val) in prop_filters)
+            using var reader = new StreamReader(vcf_path);
+            string line;
+            while ((line = reader.ReadLine()) != null)
             {
-                if (string.IsNullOrWhiteSpace(match_val))
-                    continue;
+                var colon_idx = line.IndexOf(':');
+                if (colon_idx < 0) continue;
 
-                var escaped_prop = Regex.Escape(prop_name);
-                var pattern = $@"^{escaped_prop}(;.*?)?:(.*)$";
-                var match = Regex.Match(text, pattern, RegexOptions.Multiline | RegexOptions.IgnoreCase);
-                if (match.Success)
+                var prop_part = line.AsSpan(0, colon_idx);
+                var semi_idx = prop_part.IndexOf(';');
+                var prop_name = semi_idx >= 0 ? prop_part[..semi_idx] : prop_part;
+                var value_span = line.AsSpan(colon_idx + 1);
+
+                foreach (var (filter_name, match_val) in prop_filters)
                 {
-                    var value = match.Groups[2].Value;
-                    if (value.IndexOf(match_val, StringComparison.OrdinalIgnoreCase) >= 0)
+                    if (string.IsNullOrWhiteSpace(match_val)) continue;
+                    if (!prop_name.Equals(filter_name, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (value_span.IndexOf(match_val, StringComparison.OrdinalIgnoreCase) >= 0)
                         return true;
                 }
             }

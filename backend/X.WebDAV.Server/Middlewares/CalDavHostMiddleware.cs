@@ -5,6 +5,7 @@
 //  ------ Date：2025/06/12
 
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Xml.Linq;
 using X.WebDAV.Server.Models;
@@ -17,15 +18,16 @@ public class CalDavHostMiddleware(IWebHostEnvironment env, ILogger<CalDavHostMid
     private static readonly XNamespace _ns = "DAV:";
     private static readonly XNamespace _cns = "urn:ietf:params:xml:ns:caldav";
 
+    private static readonly FrozenSet<string> _supported_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH", "MKCALENDAR"
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     private static readonly ConcurrentDictionary<string, List<LockInfo>> _locks = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, Dictionary<string, string>> _dead_properties = new(StringComparer.OrdinalIgnoreCase);
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        var all_methods = new List<string>
-        {
-            "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH", "MKCALENDAR"
-        };
         if (!context.Request.Path.StartsWithSegments(DavPath))
         {
             await next(context);
@@ -42,7 +44,7 @@ public class CalDavHostMiddleware(IWebHostEnvironment env, ILogger<CalDavHostMid
 
         var cancel_token = context.RequestAborted;
         var method = context.Request.Method;
-        if (!all_methods.Contains(method, StringComparer.OrdinalIgnoreCase))
+        if (!_supported_methods.Contains(method))
         {
             await next(context);
         }
@@ -678,12 +680,12 @@ public class CalDavHostMiddleware(IWebHostEnvironment env, ILogger<CalDavHostMid
     {
         try
         {
-            var text = File.ReadAllText(ics_path);
-            var lines = text.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None);
+            using var reader = new StreamReader(ics_path);
             bool in_event = false;
             string dtstart = null, dtend = null;
 
-            foreach (var raw_line in lines)
+            string raw_line;
+            while ((raw_line = reader.ReadLine()) != null)
             {
                 var line = raw_line.Trim();
                 if (line == "BEGIN:VEVENT")

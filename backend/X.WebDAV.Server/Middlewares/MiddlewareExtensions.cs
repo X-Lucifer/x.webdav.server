@@ -4,8 +4,8 @@
 //  ---- Author：Lucifer
 //  ------ Date：2025/04/05 16:34
 
+using System.Security.Cryptography;
 using System.Text;
-using Org.BouncyCastle.Crypto.Digests;
 
 namespace X.WebDAV.Server.Middlewares;
 
@@ -28,11 +28,8 @@ public static class MiddlewareExtensions
     /// <returns></returns>
     public static string Encrypt(string input)
     {
-        var encrypt = new Sha256Digest();
         var input_bytes = Encoding.UTF8.GetBytes(input);
-        encrypt.BlockUpdate(input_bytes, 0, input_bytes.Length);
-        var hash_bytes = new byte[encrypt.GetDigestSize()];
-        encrypt.DoFinal(hash_bytes, 0);
+        var hash_bytes = SHA256.HashData(input_bytes);
         return Convert.ToHexStringLower(hash_bytes);
     }
 

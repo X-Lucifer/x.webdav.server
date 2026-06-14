@@ -19,19 +19,23 @@ public class BasicAuthenticationMiddleware(
 {
     private const string Scheme = "Basic";
 
+    private static readonly string[] _auth_paths = ["/webdav", "/caldav", "/carddav"];
+
     /// <inheritdoc />
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         var logger = logger_factory.CreateLogger<BasicAuthenticationMiddleware>();
         try
         {
-            var all_path = new List<string>
+            var is_auth = false;
+            foreach (var path in _auth_paths)
             {
-                "/webdav",
-                "/caldav",
-                "/carddav"
-            };
-            var is_auth = all_path.Any(x => context.Request.Path.StartsWithSegments(x));
+                if (context.Request.Path.StartsWithSegments(path))
+                {
+                    is_auth = true;
+                    break;
+                }
+            }
             if (is_auth)
             {
                 if (!context.Request.Headers.ContainsKey("Authorization"))
