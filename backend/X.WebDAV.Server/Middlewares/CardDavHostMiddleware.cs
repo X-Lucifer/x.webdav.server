@@ -612,8 +612,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         try
         {
             return Directory.Exists(local_path)
-                && Directory.GetDirectories(local_path)
-                    .Any(d => Directory.GetDirectories(d).Length > 0);
+                && Directory.GetDirectories(local_path).Length > 0;
         }
         catch { return false; }
     }
