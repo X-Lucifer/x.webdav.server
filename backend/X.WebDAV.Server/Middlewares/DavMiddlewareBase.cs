@@ -293,8 +293,12 @@ public abstract class DavMiddlewareBase : IMiddleware
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (File.Exists(path))
         {
+            var info = new FileInfo(path);
             context.Response.ContentType = DefaultContentType;
             context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentLength = info.Length;
+            context.Response.Headers.Append("Last-Modified", info.LastWriteTimeUtc.ToString("R"));
+            context.Response.Headers.Append("ETag", ComputeETag(info.LastWriteTimeUtc, info.Length));
             await context.Response.SendFileAsync(path, token);
         }
         else if (Directory.Exists(path) && SupportsDirectoryListing)

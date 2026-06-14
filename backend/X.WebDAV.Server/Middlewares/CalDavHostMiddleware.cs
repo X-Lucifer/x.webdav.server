@@ -69,20 +69,21 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         if (is_dir)
         {
+            var href_prefix = context.Request.Path.Value?.TrimEnd('/') ?? "";
             var dir_info = new DirectoryInfo(path);
-            resources.Add(MakeResource(context.Request.Path, dir_info.Name, true, dir_info.LastWriteTime, 0, path));
+            resources.Add(MakeResource(href_prefix, dir_info.Name, true, dir_info.LastWriteTime, 0, path));
             if (depth == "1")
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path))
                     if (Directory.Exists(entry))
                     {
                         var info = new DirectoryInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, true,
+                        resources.Add(MakeResource(href_prefix + "/" + info.Name, info.Name, true,
                             info.LastWriteTime, 0, entry));
                     }
                     else if (File.Exists(entry))
                     {
                         var info = new FileInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, false,
+                        resources.Add(MakeResource(href_prefix + "/" + info.Name, info.Name, false,
                             info.LastWriteTime, info.Length, entry));
                     }
         }
@@ -143,11 +144,19 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             {
                 var prop_elements = new List<object>();
 
-                AddPropIfRequested(prop_elements, Ns + "displayname", resource.Name, requested_props, mode);
+                var is_root = resource.IsCollection &&
+                              string.Equals(resource.Path.TrimEnd('/'), DavPath,
+                                  StringComparison.OrdinalIgnoreCase);
+                var display_name = is_root ? "Calendar" : resource.Name;
+
+                AddPropIfRequested(prop_elements, Ns + "displayname", display_name, requested_props, mode);
                 if (resource.IsCollection)
+                {
+                    var res_type_children = new List<XElement> { new(Ns + "collection") };
+                    if (is_root) res_type_children.Add(new(_cns + "calendar"));
                     AddPropIfRequested(prop_elements, Ns + "resourcetype",
-                        new[] { new XElement(Ns + "collection"), new XElement(_cns + "calendar") }, requested_props,
-                        mode);
+                        res_type_children.ToArray(), requested_props, mode);
+                }
                 else
                     AddPropIfRequested(prop_elements, Ns + "resourcetype", null, requested_props, mode, true);
                 AddPropIfRequested(prop_elements, Ns + "getlastmodified", resource.LastModified.ToString("R"),
@@ -183,7 +192,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                             new XElement(Ns + "timeout", "Second-3600"),
                             new XElement(Ns + "locktoken", new XElement(Ns + "href", resource.LockToken)))));
 
-                if (resource.IsCollection)
+                if (resource.IsCollection && is_root)
                 {
                     AddPropIfRequested(prop_elements, Ns + "current-user-principal",
                         new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
@@ -294,7 +303,9 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
     private XDocument HandleCalendarMultiGet(XDocument report_doc, string dir_path, string base_dir)
     {
-        var root = new XElement(Ns + "multistatus");
+        var root = new XElement(Ns + "multistatus",
+            new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
 
         var hrefs = report_doc?.Descendants(Ns + "href")
             .Select(x => x.Value.TrimEnd('/'))
@@ -315,7 +326,9 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
     private XDocument HandleCalendarQuery(XDocument report_doc, string dir_path, string base_dir)
     {
-        var root = new XElement(Ns + "multistatus");
+        var root = new XElement(Ns + "multistatus",
+            new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
 
         DateTime? time_start = null, time_end = null;
         if (report_doc != null)
@@ -347,18 +360,15 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
     private XDocument HandleDefaultReport(string dir_path, string base_dir)
     {
-        var root = new XElement(Ns + "multistatus");
+        var root = new XElement(Ns + "multistatus",
+            new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
         foreach (var file in Directory.GetFiles(dir_path, "*.ics"))
         {
             var info = new FileInfo(file);
             var rel_path = file.Replace(base_dir, "").Replace("\\", "/");
             var resource = MakeResource(rel_path, info.Name, false, info.LastWriteTime, info.Length, file);
-            root.Add(new XElement(Ns + "response",
-                new XElement(Ns + "href", resource.Path),
-                new XElement(Ns + "propstat",
-                    new XElement(Ns + "prop",
-                        new XElement(Ns + "getetag", resource.ETag)),
-                    new XElement(Ns + "status", "HTTP/1.1 200 OK"))));
+            root.Add(BuildCalendarDataResponse(resource, file));
         }
 
         return new XDocument(root);

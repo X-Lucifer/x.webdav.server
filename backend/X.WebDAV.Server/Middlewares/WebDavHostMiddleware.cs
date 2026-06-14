@@ -41,20 +41,21 @@ public class WebDavHostMiddleware : DavMiddlewareBase
 
         if (is_dir)
         {
+            var href_prefix = context.Request.Path.Value?.TrimEnd('/') ?? "";
             var dir_info = new DirectoryInfo(path);
-            resources.Add(MakeResource(context.Request.Path, dir_info.Name, true, dir_info.LastWriteTime, 0, path));
+            resources.Add(MakeResource(href_prefix, dir_info.Name, true, dir_info.LastWriteTime, 0, path));
             if (depth == "1")
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path))
                     if (Directory.Exists(entry))
                     {
                         var info = new DirectoryInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, true,
+                        resources.Add(MakeResource(href_prefix + "/" + info.Name, info.Name, true,
                             info.LastWriteTime, 0, entry));
                     }
                     else if (File.Exists(entry))
                     {
                         var info = new FileInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, false,
+                        resources.Add(MakeResource(href_prefix + "/" + info.Name, info.Name, false,
                             info.LastWriteTime, info.Length, entry));
                     }
         }
