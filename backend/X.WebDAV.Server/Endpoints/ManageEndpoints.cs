@@ -64,11 +64,16 @@ public static class ManageEndpoints
     private static IResult ListFiles(IWebHostEnvironment env, string path = "", string type = "webdav", int page = 1, int page_size = 20)
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
+        {
             return Json(new ApiResult<FileListVo>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultFileListVo);
+        }
 
         var base_dir = GetDataRoot(env);
         var dir_path = NormalizePath(base_dir, root_name, path);
-
+        if (string.IsNullOrWhiteSpace(dir_path))
+        {
+            return Json(new ApiResult<bool>().Error("目录为空"), AppJsonSerializerContext.Default.ApiResultBoolean);
+        }
         if (!Directory.Exists(dir_path))
         {
             Directory.CreateDirectory(dir_path);
@@ -84,7 +89,7 @@ public static class ManageEndpoints
         {
             var is_dir = entry is DirectoryInfo;
             var size = is_dir ? 0 : ((FileInfo)entry).Length;
-            var isEmpty = !is_dir || !((DirectoryInfo)entry).EnumerateFileSystemInfos().Any();
+            var is_empty = !is_dir || !((DirectoryInfo)entry).EnumerateFileSystemInfos().Any();
             all_entries.Add(new FileEntryVo
             {
                 Name = entry.Name,
@@ -92,7 +97,7 @@ public static class ManageEndpoints
                 Size = size,
                 LastModified = entry.LastWriteTime.ToString("O"),
                 ContentType = is_dir ? null : GetContentType(entry.Name),
-                IsEmpty = isEmpty
+                IsEmpty = is_empty
             });
         }
 

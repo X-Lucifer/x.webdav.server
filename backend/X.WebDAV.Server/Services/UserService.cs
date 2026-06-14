@@ -168,7 +168,7 @@ public class UserService(
     }
 
     /// <inheritdoc />
-    public async Task<ApiResult<bool>> DeleteUserAsync(Guid userId)
+    public async Task<ApiResult<bool>> DeleteUserAsync(Guid user_id)
     {
         var api = new ApiResult<bool>();
         try
@@ -183,7 +183,7 @@ public class UserService(
 
             await using var cmd = db.CreateCommand();
             cmd.CommandText = "DELETE FROM AppUsers WHERE Id = @id";
-            cmd.Parameters.AddWithValue("@id", userId.ToString());
+            cmd.Parameters.AddWithValue("@id", user_id.ToString());
             var affected = await cmd.ExecuteNonQueryAsync();
             return affected > 0 ? api.Success(true) : api.Error("用户不存在");
         }
@@ -195,7 +195,7 @@ public class UserService(
     }
 
     /// <inheritdoc />
-    public async Task<ApiResult<bool>> ResetPasswordAsync(Guid userId, ResetPasswordQo input)
+    public async Task<ApiResult<bool>> ResetPasswordAsync(Guid user_id, ResetPasswordQo input)
     {
         var api = new ApiResult<bool>();
         try
@@ -205,14 +205,14 @@ public class UserService(
 
             await using var check_cmd = db.CreateCommand();
             check_cmd.CommandText = "SELECT COUNT(1) FROM AppUsers WHERE Id = @id";
-            check_cmd.Parameters.AddWithValue("@id", userId.ToString());
+            check_cmd.Parameters.AddWithValue("@id", user_id.ToString());
             if ((long)(await check_cmd.ExecuteScalarAsync())! == 0)
                 return api.Error("用户不存在");
 
             await using var update_cmd = db.CreateCommand();
             update_cmd.CommandText = "UPDATE AppUsers SET PasswordHash = @hash WHERE Id = @id";
             update_cmd.Parameters.AddWithValue("@hash", Encrypt(input.NewPassword));
-            update_cmd.Parameters.AddWithValue("@id", userId.ToString());
+            update_cmd.Parameters.AddWithValue("@id", user_id.ToString());
             var affected = await update_cmd.ExecuteNonQueryAsync();
             return affected > 0 ? api.Success(true) : api.Error("重置失败");
         }
