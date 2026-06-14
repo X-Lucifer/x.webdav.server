@@ -41,6 +41,14 @@ public abstract class DavMiddlewareBase : IMiddleware
     {
         if (!context.Request.Path.StartsWithSegments(DavPath))
         {
+            var well_known = "/.well-known" + DavPath;
+            if (context.Request.Path.StartsWithSegments(well_known, StringComparison.OrdinalIgnoreCase))
+            {
+                var qs = context.Request.QueryString.Value;
+                context.Response.Redirect(DavPath + "/" + (string.IsNullOrEmpty(qs) ? "" : qs), true);
+                return;
+            }
+
             await next(context);
             return;
         }

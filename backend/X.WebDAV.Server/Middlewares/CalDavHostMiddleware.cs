@@ -105,7 +105,9 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         string mode, HashSet<string> requested_props,
         ConcurrentDictionary<string, Dictionary<string, string>> dead_properties)
     {
-        var root = new XElement(Ns + "multistatus");
+        var root = new XElement(Ns + "multistatus",
+            new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
         foreach (var resource in resources)
         {
             var response = new XElement(Ns + "response",
@@ -124,6 +126,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                     new XElement(Ns + "supportedlock"),
                     new XElement(Ns + "lockdiscovery"),
                     new XElement(Ns + "current-user-privilege-set"),
+                    new XElement(Ns + "current-user-principal"),
                     new XElement(_cns + "calendar-description"),
                     new XElement(_cns + "calendar-timezone"),
                     new XElement(_cns + "supported-calendar-component-set"),
@@ -182,6 +185,10 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
                 if (resource.IsCollection)
                 {
+                    AddPropIfRequested(prop_elements, Ns + "current-user-principal",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                    AddPropIfRequested(prop_elements, _cns + "calendar-home-set",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
                     AddPropIfRequested(prop_elements, _cns + "calendar-description", "Calendar", requested_props, mode);
                     AddPropIfRequested(prop_elements, _cns + "supported-calendar-component-set",
                         new XElement(_cns + "comp", new XAttribute("name", "VEVENT")),
