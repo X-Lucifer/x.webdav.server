@@ -19,22 +19,23 @@ public static class ManageEndpoints
         ["carddav"] = "carddav"
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    private static readonly FrozenDictionary<string, string> _content_types = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-    {
-        [".ics"] = "text/calendar",
-        [".vcf"] = "text/vcard",
-        [".vcard"] = "text/vcard",
-        [".txt"] = "text/plain",
-        [".html"] = "text/html",
-        [".htm"] = "text/html",
-        [".json"] = "application/json",
-        [".xml"] = "application/xml",
-        [".pdf"] = "application/pdf",
-        [".png"] = "image/png",
-        [".jpg"] = "image/jpeg",
-        [".jpeg"] = "image/jpeg",
-        [".gif"] = "image/gif"
-    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+    private static readonly FrozenDictionary<string, string> _content_types =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [".ics"] = "text/calendar",
+            [".vcf"] = "text/vcard",
+            [".vcard"] = "text/vcard",
+            [".txt"] = "text/plain",
+            [".html"] = "text/html",
+            [".htm"] = "text/html",
+            [".json"] = "application/json",
+            [".xml"] = "application/xml",
+            [".pdf"] = "application/pdf",
+            [".png"] = "image/png",
+            [".jpg"] = "image/jpeg",
+            [".jpeg"] = "image/jpeg",
+            [".gif"] = "image/gif"
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     public static IApplicationBuilder UseManageEndpoint(this IApplicationBuilder app)
     {
@@ -61,23 +62,24 @@ public static class ManageEndpoints
 
     #region File Management
 
-    private static IResult ListFiles(IWebHostEnvironment env, string path = "", string type = "webdav", int page = 1, int page_size = 20)
+    private static IResult ListFiles(IWebHostEnvironment env, string path = "", string type = "webdav", int page = 1,
+        int page_size = 20)
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-        {
-            return Json(new ApiResult<FileListVo>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultFileListVo);
-        }
+            return Json(new ApiResult<FileListVo>().Error("不支持的类型"),
+                AppJsonSerializerContext.Default.ApiResultFileListVo);
 
         var base_dir = GetDataRoot(env);
         var dir_path = NormalizePath(base_dir, root_name, path);
         if (string.IsNullOrWhiteSpace(dir_path))
-        {
             return Json(new ApiResult<bool>().Error("目录为空"), AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
         if (!Directory.Exists(dir_path))
         {
             Directory.CreateDirectory(dir_path);
-            return Json(new ApiResult<FileListVo>().Success(new FileListVo { Entries = [], Total = 0, Page = 1, PageSize = page_size }), AppJsonSerializerContext.Default.ApiResultFileListVo);
+            return Json(
+                new ApiResult<FileListVo>().Success(new FileListVo
+                    { Entries = [], Total = 0, Page = 1, PageSize = page_size }),
+                AppJsonSerializerContext.Default.ApiResultFileListVo);
         }
 
         if (page < 1) page = 1;
@@ -110,19 +112,25 @@ public static class ManageEndpoints
         var total = all_entries.Count;
         var entries = all_entries.Skip((page - 1) * page_size).Take(page_size).ToList();
 
-        return Json(new ApiResult<FileListVo>().Success(new FileListVo { Entries = entries, Total = total, Page = page, PageSize = page_size }), AppJsonSerializerContext.Default.ApiResultFileListVo);
+        return Json(
+            new ApiResult<FileListVo>().Success(new FileListVo
+                { Entries = entries, Total = total, Page = page, PageSize = page_size }),
+            AppJsonSerializerContext.Default.ApiResultFileListVo);
     }
 
-    private static async Task<IResult> ReadFileContent(IWebHostEnvironment env, string path = "", string type = "webdav")
+    private static async Task<IResult> ReadFileContent(IWebHostEnvironment env, string path = "",
+        string type = "webdav")
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-            return Json(new ApiResult<FileContentVo>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultFileContentVo);
+            return Json(new ApiResult<FileContentVo>().Error("不支持的类型"),
+                AppJsonSerializerContext.Default.ApiResultFileContentVo);
 
         var base_dir = GetDataRoot(env);
         var file_path = NormalizePath(base_dir, root_name, path);
 
         if (!File.Exists(file_path))
-            return Json(new ApiResult<FileContentVo>().Error("文件不存在"), AppJsonSerializerContext.Default.ApiResultFileContentVo);
+            return Json(new ApiResult<FileContentVo>().Error("文件不存在"),
+                AppJsonSerializerContext.Default.ApiResultFileContentVo);
 
         var content = await File.ReadAllTextAsync(file_path);
         return Json(new ApiResult<FileContentVo>().Success(new FileContentVo
@@ -145,7 +153,8 @@ public static class ManageEndpoints
         return Results.File(file_path, ct);
     }
 
-    private static async Task<IResult> WriteFileContent(IWebHostEnvironment env, FileContentVo input, string path = "", string type = "webdav")
+    private static async Task<IResult> WriteFileContent(IWebHostEnvironment env, FileContentVo input, string path = "",
+        string type = "webdav")
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
             return Json(new ApiResult<bool>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultBoolean);
@@ -158,7 +167,8 @@ public static class ManageEndpoints
         return Json(new ApiResult<bool>().Success(true), AppJsonSerializerContext.Default.ApiResultBoolean);
     }
 
-    private static async Task<IResult> UploadFile(HttpContext ctx, IWebHostEnvironment env, string path = "", string type = "webdav")
+    private static async Task<IResult> UploadFile(HttpContext ctx, IWebHostEnvironment env, string path = "",
+        string type = "webdav")
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
             return Json(new ApiResult<bool>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultBoolean);
@@ -189,15 +199,18 @@ public static class ManageEndpoints
         if (Directory.Exists(full_path))
         {
             if (Directory.EnumerateFileSystemEntries(full_path).Any())
-                return Json(new ApiResult<bool>().Error("目录不为空，无法删除"), AppJsonSerializerContext.Default.ApiResultBoolean);
+                return Json(new ApiResult<bool>().Error("目录不为空，无法删除"),
+                    AppJsonSerializerContext.Default.ApiResultBoolean);
             Directory.Delete(full_path, false);
             return Json(new ApiResult<bool>().Success(true), AppJsonSerializerContext.Default.ApiResultBoolean);
         }
+
         if (File.Exists(full_path))
         {
             File.Delete(full_path);
             return Json(new ApiResult<bool>().Success(true), AppJsonSerializerContext.Default.ApiResultBoolean);
         }
+
         return Json(new ApiResult<bool>().Error("文件或目录不存在"), AppJsonSerializerContext.Default.ApiResultBoolean);
     }
 
@@ -230,13 +243,11 @@ public static class ManageEndpoints
         var dir_path = NormalizePath(base_dir, root_name, path);
         if (!Directory.Exists(dir_path))
         {
-            if (dir_path != null)
-            {
-                Directory.CreateDirectory(dir_path);
-            }
+            if (dir_path != null) Directory.CreateDirectory(dir_path);
 
             return Json(new ApiResult<bool>().Success(true), AppJsonSerializerContext.Default.ApiResultBoolean);
         }
+
         return Json(new ApiResult<bool>().Error("目录已存在"), AppJsonSerializerContext.Default.ApiResultBoolean);
     }
 
@@ -276,7 +287,8 @@ public static class ManageEndpoints
 
     #region Helpers
 
-    private static IResult Json<T>(ApiResult<T> result, System.Text.Json.Serialization.Metadata.JsonTypeInfo<ApiResult<T>> type_info)
+    private static IResult Json<T>(ApiResult<T> result,
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<ApiResult<T>> type_info)
     {
         return Results.Json(result, type_info, "application/json");
     }
@@ -303,10 +315,7 @@ public static class ManageEndpoints
     {
         var data_dir = Environment.GetEnvironmentVariable("DATA_DIR");
 
-        if (!string.IsNullOrWhiteSpace(data_dir))
-        {
-            return data_dir;
-        }
+        if (!string.IsNullOrWhiteSpace(data_dir)) return data_dir;
 
         return Path.Combine(env.ContentRootPath, "data");
     }

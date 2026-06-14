@@ -11,12 +11,14 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     private static readonly FrozenSet<string> _base_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK", "PROPPATCH"
+        "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK",
+        "PROPPATCH"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private static readonly ConcurrentDictionary<string, List<LockInfo>> _locks = new(StringComparer.OrdinalIgnoreCase);
 
-    protected static ConcurrentDictionary<string, Dictionary<string, string>> DeadProperties { get; } = new(StringComparer.OrdinalIgnoreCase);
+    protected static ConcurrentDictionary<string, Dictionary<string, string>> DeadProperties { get; } =
+        new(StringComparer.OrdinalIgnoreCase);
 
     private readonly IWebHostEnvironment _env;
     private readonly ILogger _logger;
@@ -61,10 +63,7 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         try
         {
-            if (!await HandleMethodDispatch(method, context, base_dir, cancel_token))
-            {
-                await next(context);
-            }
+            if (!await HandleMethodDispatch(method, context, base_dir, cancel_token)) await next(context);
         }
         catch (Exception e)
         {
@@ -73,30 +72,58 @@ public abstract class DavMiddlewareBase : IMiddleware
             {
                 context.Response.StatusCode = StatusCodes.Status500InternalServerError;
                 context.Response.ContentType = "text/plain";
-                await context.Response.WriteAsync("Internal Server Error", cancellationToken: cancel_token);
+                await context.Response.WriteAsync("Internal Server Error", cancel_token);
                 await context.Response.CompleteAsync();
             }
         }
     }
 
-    protected virtual async Task<bool> HandleMethodDispatch(string method, HttpContext context, string base_dir, CancellationToken token)
+    protected virtual async Task<bool> HandleMethodDispatch(string method, HttpContext context, string base_dir,
+        CancellationToken token)
     {
         switch (method)
         {
-            case "OPTIONS": await HandleOptions(context); return true;
-            case "GET": await HandleGet(context, base_dir, token); return true;
-            case "HEAD": await HandleHead(context, base_dir); return true;
-            case "PROPFIND": await HandlePropFind(context, base_dir, token); return true;
-            case "MKCOL": await HandleMakeCollection(context, base_dir); return true;
-            case "PUT": await HandlePut(context, base_dir, token); return true;
-            case "DELETE": await HandleDelete(context, base_dir); return true;
-            case "REPORT": await HandleReport(context, base_dir); return true;
-            case "MOVE": await HandleMove(context, base_dir); return true;
-            case "COPY": await HandleCopy(context, base_dir); return true;
-            case "LOCK": await HandleLock(context, base_dir); return true;
-            case "UNLOCK": await HandleUnlock(context, base_dir); return true;
-            case "PROPPATCH": await HandlePropPatch(context, base_dir, token); return true;
+            case "OPTIONS":
+                await HandleOptions(context);
+                return true;
+            case "GET":
+                await HandleGet(context, base_dir, token);
+                return true;
+            case "HEAD":
+                await HandleHead(context, base_dir);
+                return true;
+            case "PROPFIND":
+                await HandlePropFind(context, base_dir, token);
+                return true;
+            case "MKCOL":
+                await HandleMakeCollection(context, base_dir);
+                return true;
+            case "PUT":
+                await HandlePut(context, base_dir, token);
+                return true;
+            case "DELETE":
+                await HandleDelete(context, base_dir);
+                return true;
+            case "REPORT":
+                await HandleReport(context, base_dir);
+                return true;
+            case "MOVE":
+                await HandleMove(context, base_dir);
+                return true;
+            case "COPY":
+                await HandleCopy(context, base_dir);
+                return true;
+            case "LOCK":
+                await HandleLock(context, base_dir);
+                return true;
+            case "UNLOCK":
+                await HandleUnlock(context, base_dir);
+                return true;
+            case "PROPPATCH":
+                await HandlePropPatch(context, base_dir, token);
+                return true;
         }
+
         return false;
     }
 
@@ -110,14 +137,14 @@ public abstract class DavMiddlewareBase : IMiddleware
             : Path.Join(basedir, path.TrimStart(Path.DirectorySeparatorChar)).Replace("\\", "/");
     }
 
-    protected static void EnsureParentDirectoryExists(string file_path)
+    private static void EnsureParentDirectoryExists(string file_path)
     {
         var parent = Path.GetDirectoryName(file_path);
         if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
             Directory.CreateDirectory(parent);
     }
 
-    protected static string GetLockTokenFromHeader(HttpContext context)
+    private static string GetLockTokenFromHeader(HttpContext context)
     {
         if (context.Request.Headers.TryGetValue("If", out var if_header))
         {
@@ -127,17 +154,18 @@ public abstract class DavMiddlewareBase : IMiddleware
             if (start >= 0 && end > start)
                 return raw[(start + 1)..end].Trim();
         }
+
         return null;
     }
 
-    protected static void PurgeExpiredLocks(string path)
+    private static void PurgeExpiredLocks(string path)
     {
         if (!_locks.TryGetValue(path, out var lock_list)) return;
         lock_list.RemoveAll(l => l.IsExpired);
         if (lock_list.Count == 0) _locks.TryRemove(path, out _);
     }
 
-    protected static bool IsLockedByOthers(string local_path, string request_token)
+    private static bool IsLockedByOthers(string local_path, string request_token)
     {
         PurgeExpiredLocks(local_path);
         if (!_locks.TryGetValue(local_path, out var lock_list) || lock_list.Count == 0)
@@ -146,7 +174,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         return !lock_list.Any(l => string.Equals(l.Token, request_token, StringComparison.OrdinalIgnoreCase));
     }
 
-    protected static string ComputeETag(DateTime last_write_time, long length)
+    private static string ComputeETag(DateTime last_write_time, long length)
     {
         return "W/\"" + last_write_time.Ticks.ToString("x") + "-" + length.ToString("x") + "\"";
     }
@@ -157,7 +185,6 @@ public abstract class DavMiddlewareBase : IMiddleware
         var props = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (context.Request.ContentLength > 0)
-        {
             try
             {
                 using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
@@ -167,9 +194,13 @@ public abstract class DavMiddlewareBase : IMiddleware
                 if (root == null) return (null, null);
 
                 if (root.Element(Ns + "allprop") != null)
+                {
                     mode = "allprop";
+                }
                 else if (root.Element(Ns + "propname") != null)
+                {
                     mode = "propname";
+                }
                 else
                 {
                     var prop_el = root.Element(Ns + "prop");
@@ -185,7 +216,6 @@ public abstract class DavMiddlewareBase : IMiddleware
             {
                 //默认处理
             }
-        }
 
         return (mode, props.Count > 0 ? props : null);
     }
@@ -223,7 +253,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         foreach (var file in Directory.GetFiles(src))
         {
             var dest_file = Path.Combine(dest, Path.GetFileName(file));
-            File.Copy(file, dest_file, overwrite: true);
+            File.Copy(file, dest_file, true);
         }
 
         foreach (var dir in Directory.GetDirectories(src))
@@ -241,7 +271,9 @@ public abstract class DavMiddlewareBase : IMiddleware
     {
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentLength = 0;
-        context.Response.Headers.Append("Allow", "OPTIONS, GET, HEAD, PROPFIND, MKCOL, PUT, DELETE, REPORT, MOVE, COPY, LOCK, UNLOCK, PROPPATCH" + AllowExtraMethods);
+        context.Response.Headers.Append("Allow",
+            "OPTIONS, GET, HEAD, PROPFIND, MKCOL, PUT, DELETE, REPORT, MOVE, COPY, LOCK, UNLOCK, PROPPATCH" +
+            AllowExtraMethods);
         context.Response.Headers.Append("DAV", "1, 2" + DavExtensions);
         context.Response.Headers.Append("MS-Author-Via", "DAV");
         context.Response.Headers.Append("X-Author", "Lucifer");
@@ -261,12 +293,15 @@ public abstract class DavMiddlewareBase : IMiddleware
         {
             context.Response.ContentType = "text/html";
             context.Response.StatusCode = StatusCodes.Status200OK;
-            await context.Response.WriteAsync("<html><body>" + string.Join("<br>", Directory.GetFileSystemEntries(path).Select(Path.GetFileName)) + "</body></html>", token);
+            await context.Response.WriteAsync(
+                "<html><body>" + string.Join("<br>", Directory.GetFileSystemEntries(path).Select(Path.GetFileName)) +
+                "</body></html>", token);
         }
         else
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
         }
+
         await context.Response.CompleteAsync();
     }
 
@@ -291,6 +326,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
         }
+
         await context.Response.CompleteAsync();
     }
 
@@ -306,6 +342,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         {
             context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
         }
+
         await context.Response.CompleteAsync();
     }
 
@@ -318,6 +355,7 @@ public abstract class DavMiddlewareBase : IMiddleware
             await context.Response.CompleteAsync();
             return;
         }
+
         EnsureParentDirectoryExists(path);
         await using var stream = new FileStream(path, FileMode.Create);
         await context.Request.Body.CopyToAsync(stream, token);
@@ -334,6 +372,7 @@ public abstract class DavMiddlewareBase : IMiddleware
             await context.Response.CompleteAsync();
             return;
         }
+
         if (File.Exists(path))
         {
             File.Delete(path);
@@ -348,6 +387,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
         }
+
         await context.Response.CompleteAsync();
     }
 
@@ -389,7 +429,7 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         EnsureParentDirectoryExists(dest_path);
         if (File.Exists(src))
-            File.Move(src, dest_path!, overwrite: true);
+            File.Move(src, dest_path!, true);
         else if (Directory.Exists(src))
             Directory.Move(src, dest_path!);
 
@@ -421,7 +461,7 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         EnsureParentDirectoryExists(dest_path);
         if (File.Exists(src))
-            File.Copy(src, dest_path!, overwrite: true);
+            File.Copy(src, dest_path!, true);
         else if (Directory.Exists(src))
             CopyDirectory(src, dest_path);
 
@@ -439,7 +479,6 @@ public abstract class DavMiddlewareBase : IMiddleware
         var timeout = TimeSpan.FromMinutes(5);
 
         if (context.Request.ContentLength > 0)
-        {
             try
             {
                 using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
@@ -453,7 +492,6 @@ public abstract class DavMiddlewareBase : IMiddleware
             {
                 //默认处理
             }
-        }
 
         if (context.Request.Headers.TryGetValue("Timeout", out var timeout_header))
         {
@@ -464,26 +502,29 @@ public abstract class DavMiddlewareBase : IMiddleware
                     timeout = TimeSpan.FromSeconds(seconds);
             }
             else if (raw.StartsWith("Infinite", StringComparison.OrdinalIgnoreCase))
+            {
                 timeout = TimeSpan.Zero;
+            }
         }
 
         PurgeExpiredLocks(path);
         if (_locks.TryGetValue(path, out var existing) && existing.Count > 0)
-        {
             if (existing.Any(l => l.Scope == "exclusive"))
             {
                 var refresh_token = GetLockTokenFromHeader(context);
-                if (refresh_token != null && existing.Any(l => string.Equals(l.Token, refresh_token, StringComparison.OrdinalIgnoreCase)))
+                if (refresh_token != null && existing.Any(l =>
+                        string.Equals(l.Token, refresh_token, StringComparison.OrdinalIgnoreCase)))
                 {
                     var first_lock = existing[0];
-                    await BuildLockResponse(context, first_lock.Scope, first_lock.Type, first_lock.Owner, first_lock.Token);
+                    await BuildLockResponse(context, first_lock.Scope, first_lock.Type, first_lock.Owner,
+                        first_lock.Token);
                     return;
                 }
+
                 context.Response.StatusCode = StatusCodes.Status423Locked;
                 await context.Response.CompleteAsync();
                 return;
             }
-        }
 
         if (!File.Exists(path) && !Directory.Exists(path))
         {
@@ -561,7 +602,8 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         if (_locks.TryGetValue(path, out var lock_list))
         {
-            var to_remove = lock_list.FirstOrDefault(l => string.Equals(l.Token, token, StringComparison.OrdinalIgnoreCase));
+            var to_remove =
+                lock_list.FirstOrDefault(l => string.Equals(l.Token, token, StringComparison.OrdinalIgnoreCase));
             if (to_remove != null)
             {
                 lock_list.Remove(to_remove);
@@ -605,7 +647,6 @@ public abstract class DavMiddlewareBase : IMiddleware
         );
 
         if (context.Request.ContentLength > 0)
-        {
             try
             {
                 using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
@@ -631,13 +672,11 @@ public abstract class DavMiddlewareBase : IMiddleware
 
                 var rem_arr = remove_props as XElement[] ?? remove_props.ToArray();
                 foreach (var prop in rem_arr)
-                {
                     if (DeadProperties.TryGetValue(path, out var d))
                     {
                         d.Remove(prop.Name.LocalName);
                         if (d.Count == 0) DeadProperties.TryRemove(path, out _);
                     }
-                }
 
                 var prop_el = multistatus.Descendants(Ns + "prop").First();
                 foreach (var prop in set_arr) prop_el.Add(new XElement(prop.Name, prop.Value));
@@ -647,7 +686,6 @@ public abstract class DavMiddlewareBase : IMiddleware
             {
                 //默认处理
             }
-        }
 
         var xml_doc = new XDocument(new XDeclaration("1.0", "utf-8", null), multistatus);
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;

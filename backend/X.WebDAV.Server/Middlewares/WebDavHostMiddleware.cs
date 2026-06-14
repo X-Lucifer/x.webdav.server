@@ -6,7 +6,9 @@ public class WebDavHostMiddleware : DavMiddlewareBase
     protected override string LogLabel => "WebDAV";
     protected override string DefaultContentType => "application/octet-stream";
 
-    public WebDavHostMiddleware(IWebHostEnvironment env, ILogger<WebDavHostMiddleware> logger) : base(env, logger) { }
+    public WebDavHostMiddleware(IWebHostEnvironment env, ILogger<WebDavHostMiddleware> logger) : base(env, logger)
+    {
+    }
 
     #region PROPFIND
 
@@ -42,26 +44,25 @@ public class WebDavHostMiddleware : DavMiddlewareBase
             var dir_info = new DirectoryInfo(path);
             resources.Add(MakeResource(context.Request.Path, dir_info.Name, true, dir_info.LastWriteTime, 0, path));
             if (depth == "1")
-            {
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path))
-                {
                     if (Directory.Exists(entry))
                     {
                         var info = new DirectoryInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, true, info.LastWriteTime, 0, entry));
+                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, true,
+                            info.LastWriteTime, 0, entry));
                     }
                     else if (File.Exists(entry))
                     {
                         var info = new FileInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, false, info.LastWriteTime, info.Length, entry));
+                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, false,
+                            info.LastWriteTime, info.Length, entry));
                     }
-                }
-            }
         }
         else
         {
             var file_info = new FileInfo(path);
-            resources.Add(MakeResource(context.Request.Path, file_info.Name, false, file_info.LastWriteTime, file_info.Length, path));
+            resources.Add(MakeResource(context.Request.Path, file_info.Name, false, file_info.LastWriteTime,
+                file_info.Length, path));
         }
 
         var response = WebDavSerializer.SerializeToXml(resources, mode, requested_props, DeadProperties);
@@ -86,15 +87,15 @@ public class WebDavHostMiddleware : DavMiddlewareBase
 
         var files = Directory.GetFiles(path);
         var resources = (from file in files
-                         let info = new FileInfo(file)
-                         select new WebDavResource
-                         {
-                             Path = file.Replace(base_dir, ""),
-                             Name = info.Name,
-                             ContentLength = info.Length,
-                             LastModified = info.LastWriteTime,
-                             IsCollection = false
-                         }).ToList();
+            let info = new FileInfo(file)
+            select new WebDavResource
+            {
+                Path = file.Replace(base_dir, ""),
+                Name = info.Name,
+                ContentLength = info.Length,
+                LastModified = info.LastWriteTime,
+                IsCollection = false
+            }).ToList();
 
         var response = WebDavSerializer.SerializeToXml(resources);
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;

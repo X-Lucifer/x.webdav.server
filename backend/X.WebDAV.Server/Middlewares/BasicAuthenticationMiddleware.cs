@@ -27,15 +27,8 @@ public class BasicAuthenticationMiddleware(
         var logger = logger_factory.CreateLogger<BasicAuthenticationMiddleware>();
         try
         {
-            var is_auth = false;
-            foreach (var path in _auth_paths)
-            {
-                if (context.Request.Path.StartsWithSegments(path))
-                {
-                    is_auth = true;
-                    break;
-                }
-            }
+            var is_auth = _auth_paths.Any(path => context.Request.Path.StartsWithSegments(path));
+
             if (is_auth)
             {
                 if (!context.Request.Headers.ContainsKey("Authorization"))

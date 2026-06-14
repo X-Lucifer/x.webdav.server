@@ -30,7 +30,7 @@ public static class UserEndpoints
     private static async Task<IResult> ChangePassword(ChangePasswordQo input, HttpContext ctx, IUserService service)
     {
         var uid_claim = ctx.User.Claims.FirstOrDefault(x => x.Type == "uid")
-            ?? throw new Exception("No user claim found");
+                        ?? throw new Exception("No user claim found");
         var uid = Guid.Parse(uid_claim.Value);
         var result = await service.ChangePasswordAsync(uid, input);
         return Results.Json(result, AppJsonSerializerContext.Default.ApiResultBoolean, "application/json");

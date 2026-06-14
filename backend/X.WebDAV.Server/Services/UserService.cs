@@ -23,6 +23,7 @@ public class UserService(
     : IUserService
 {
     private static readonly JwtSecurityTokenHandler _token_handler = new();
+
     /// <inheritdoc />
     public async Task<ApiResult<LoginVo>> LoginAsync(LoginQo input)
     {
@@ -35,17 +36,11 @@ public class UserService(
             cmd.CommandText = "SELECT Id, UserName, PasswordHash, CreateTime FROM AppUsers WHERE UserName = @name";
             cmd.Parameters.AddWithValue("@name", input.Name);
             await using var reader = await cmd.ExecuteReaderAsync();
-            if (!await reader.ReadAsync())
-            {
-                return api.Error("用户不存在");
-            }
+            if (!await reader.ReadAsync()) return api.Error("用户不存在");
 
             var user = ReadUser(reader);
             var password_hash = Encrypt(input.Password);
-            if (!user.PasswordHash.Equals(password_hash, StringComparison.OrdinalIgnoreCase))
-            {
-                return api.Error("密码不正确");
-            }
+            if (!user.PasswordHash.Equals(password_hash, StringComparison.OrdinalIgnoreCase)) return api.Error("密码不正确");
 
             var result = new LoginVo
             {
@@ -74,19 +69,14 @@ public class UserService(
             query_cmd.CommandText = "SELECT Id, UserName, PasswordHash, CreateTime FROM AppUsers WHERE Id = @id";
             query_cmd.Parameters.AddWithValue("@id", userid.ToString());
             await using var reader = await query_cmd.ExecuteReaderAsync();
-            if (!await reader.ReadAsync())
-            {
-                return api.Error("用户不存在");
-            }
+            if (!await reader.ReadAsync()) return api.Error("用户不存在");
 
             var user = ReadUser(reader);
             reader.Close();
-            
+
             var password_hash = Encrypt(input.OldPassword);
             if (!user.PasswordHash.Equals(password_hash, StringComparison.OrdinalIgnoreCase))
-            {
                 return api.Error("旧密码不正确");
-            }
 
             // update password
             await using var update_cmd = db.CreateCommand();
@@ -116,14 +106,12 @@ public class UserService(
             await using var reader = await cmd.ExecuteReaderAsync();
             var users = new List<UserVo>();
             while (await reader.ReadAsync())
-            {
                 users.Add(new UserVo
                 {
                     Id = reader.GetString(0),
                     UserName = reader.GetString(1),
                     CreateTime = reader.GetString(2)
                 });
-            }
             return api.Success(users);
         }
         catch (Exception e)
@@ -151,7 +139,8 @@ public class UserService(
             var id = Guid.NewGuid().ToString();
             var now = DateTime.Now.ToString("O");
             await using var insert_cmd = db.CreateCommand();
-            insert_cmd.CommandText = "INSERT INTO AppUsers (Id, UserName, PasswordHash, CreateTime) VALUES (@id, @name, @hash, @time)";
+            insert_cmd.CommandText =
+                "INSERT INTO AppUsers (Id, UserName, PasswordHash, CreateTime) VALUES (@id, @name, @hash, @time)";
             insert_cmd.Parameters.AddWithValue("@id", id);
             insert_cmd.Parameters.AddWithValue("@name", input.UserName);
             insert_cmd.Parameters.AddWithValue("@hash", Encrypt(input.Password));
@@ -243,7 +232,8 @@ public class UserService(
         {
             Subject = claims_identity,
             Expires = expires,
-            SigningCredentials = new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
+            SigningCredentials =
+                new SigningCredentials(new SymmetricSecurityKey(key), SecurityAlgorithms.HmacSha256Signature)
         };
         var token = _token_handler.CreateToken(token_descriptor);
         return _token_handler.WriteToken(token);

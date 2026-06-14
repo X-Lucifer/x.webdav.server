@@ -13,7 +13,9 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     protected override string DavExtensions => ", addressbook";
     protected override bool SupportsDirectoryListing => true;
 
-    public CardDavHostMiddleware(IWebHostEnvironment env, ILogger<CardDavHostMiddleware> logger) : base(env, logger) { }
+    public CardDavHostMiddleware(IWebHostEnvironment env, ILogger<CardDavHostMiddleware> logger) : base(env, logger)
+    {
+    }
 
     #region PROPFIND
 
@@ -48,26 +50,25 @@ public class CardDavHostMiddleware : DavMiddlewareBase
             var dir_info = new DirectoryInfo(path);
             resources.Add(MakeResource(context.Request.Path, dir_info.Name, true, dir_info.LastWriteTime, 0, path));
             if (depth == "1")
-            {
                 foreach (var entry in Directory.EnumerateFileSystemEntries(path))
-                {
                     if (Directory.Exists(entry))
                     {
                         var info = new DirectoryInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, true, info.LastWriteTime, 0, entry));
+                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, true,
+                            info.LastWriteTime, 0, entry));
                     }
                     else if (File.Exists(entry))
                     {
                         var info = new FileInfo(entry);
-                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, false, info.LastWriteTime, info.Length, entry));
+                        resources.Add(MakeResource(context.Request.Path + "/" + info.Name, info.Name, false,
+                            info.LastWriteTime, info.Length, entry));
                     }
-                }
-            }
         }
         else
         {
             var file_info = new FileInfo(path);
-            resources.Add(MakeResource(context.Request.Path, file_info.Name, false, file_info.LastWriteTime, file_info.Length, path));
+            resources.Add(MakeResource(context.Request.Path, file_info.Name, false, file_info.LastWriteTime,
+                file_info.Length, path));
         }
 
         var response = SerializePropFind(resources, mode, requested_props, DeadProperties);
@@ -106,7 +107,8 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                     new XElement(_cns + "addressbook-home-set"),
                     new XElement(_cns + "address-data")
                 );
-                response.Add(new XElement(Ns + "propstat", prop_name_elements, new XElement(Ns + "status", "HTTP/1.1 200 OK")));
+                response.Add(new XElement(Ns + "propstat", prop_name_elements,
+                    new XElement(Ns + "status", "HTTP/1.1 200 OK")));
             }
             else
             {
@@ -115,16 +117,21 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                 AddPropIfRequested(prop_elements, Ns + "displayname", resource.Name, requested_props, mode);
                 if (resource.IsCollection)
                     AddPropIfRequested(prop_elements, Ns + "resourcetype",
-                        new[] { new XElement(Ns + "collection"), new XElement(_cns + "addressbook") }, requested_props, mode);
+                        new[] { new XElement(Ns + "collection"), new XElement(_cns + "addressbook") }, requested_props,
+                        mode);
                 else
                     AddPropIfRequested(prop_elements, Ns + "resourcetype", null, requested_props, mode, true);
-                AddPropIfRequested(prop_elements, Ns + "getlastmodified", resource.LastModified.ToString("R"), requested_props, mode);
+                AddPropIfRequested(prop_elements, Ns + "getlastmodified", resource.LastModified.ToString("R"),
+                    requested_props, mode);
                 if (!resource.IsCollection)
-                    AddPropIfRequested(prop_elements, Ns + "getcontentlength", resource.ContentLength.ToString(), requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "getcontentlength", resource.ContentLength.ToString(),
+                        requested_props, mode);
                 AddPropIfRequested(prop_elements, Ns + "getetag", resource.ETag, requested_props, mode);
                 if (!resource.IsCollection)
-                    AddPropIfRequested(prop_elements, Ns + "getcontenttype", resource.ContentType ?? "text/vcard; charset=utf-8", requested_props, mode);
-                AddPropIfRequested(prop_elements, Ns + "creationdate", resource.CreationDate.ToString("O"), requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "getcontenttype",
+                        resource.ContentType ?? "text/vcard; charset=utf-8", requested_props, mode);
+                AddPropIfRequested(prop_elements, Ns + "creationdate", resource.CreationDate.ToString("O"),
+                    requested_props, mode);
 
                 AddPropIfRequested(prop_elements, Ns + "supportedlock", new object[]
                 {
@@ -136,8 +143,8 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                         new XElement(Ns + "locktype", new XElement(Ns + "write")))
                 }, requested_props, mode, true);
 
-                if (!string.IsNullOrEmpty(resource.LockToken) && IsPropRequested("lockdiscovery", requested_props, mode))
-                {
+                if (!string.IsNullOrEmpty(resource.LockToken) &&
+                    IsPropRequested("lockdiscovery", requested_props, mode))
                     prop_elements.Add(new XElement(Ns + "lockdiscovery",
                         new XElement(Ns + "activelock",
                             new XElement(Ns + "lockscope", new XElement(Ns + "exclusive")),
@@ -146,13 +153,14 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                             new XElement(Ns + "owner", resource.LockOwner ?? ""),
                             new XElement(Ns + "timeout", "Second-3600"),
                             new XElement(Ns + "locktoken", new XElement(Ns + "href", resource.LockToken)))));
-                }
 
                 if (resource.IsCollection)
                 {
-                    AddPropIfRequested(prop_elements, _cns + "addressbook-description", "Address Book", requested_props, mode);
+                    AddPropIfRequested(prop_elements, _cns + "addressbook-description", "Address Book", requested_props,
+                        mode);
                     AddPropIfRequested(prop_elements, _cns + "supported-address-data",
-                        new XElement(_cns + "address-data-type", new XAttribute("content-type", "text/vcard"), new XAttribute("version", "4.0")),
+                        new XElement(_cns + "address-data-type", new XAttribute("content-type", "text/vcard"),
+                            new XAttribute("version", "4.0")),
                         requested_props, mode);
                 }
 
@@ -160,21 +168,19 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                 {
                     var local_path = resource.Path.Replace("/", "\\").TrimEnd('\\');
                     if (dead_properties.TryGetValue(local_path, out var dead))
-                    {
                         foreach (var kv in dead)
-                        {
                             if (IsPropRequested(kv.Key, requested_props, mode))
                                 prop_elements.Add(new XElement(XNamespace.None + kv.Key, kv.Value));
-                        }
-                    }
                 }
 
                 response.Add(new XElement(Ns + "propstat",
                     new XElement(Ns + "prop", prop_elements.ToArray()),
                     new XElement(Ns + "status", "HTTP/1.1 200 OK")));
             }
+
             root.Add(response);
         }
+
         return new XDocument(root);
     }
 
@@ -186,7 +192,8 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         return false;
     }
 
-    private static void AddPropIfRequested(List<object> list, XName name, object value, HashSet<string> requested_props, string mode, bool allow_empty = false)
+    private static void AddPropIfRequested(List<object> list, XName name, object value, HashSet<string> requested_props,
+        string mode, bool allow_empty = false)
     {
         if (!IsPropRequested(name.LocalName, requested_props, mode)) return;
         if (value == null && !allow_empty) return;
@@ -268,7 +275,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 
         var prop_filters = new List<(string name, string match)>();
         if (report_doc != null)
-        {
             foreach (var prop_filter in report_doc.Descendants(_cns + "prop-filter"))
             {
                 var prop_name = prop_filter.Attribute("name")?.Value;
@@ -279,7 +285,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                 var match_value = text_match?.Value ?? "";
                 prop_filters.Add((prop_name, match_value));
             }
-        }
 
         foreach (var file in Directory.GetFiles(dir_path, "*.vcf", SearchOption.AllDirectories))
         {
@@ -310,6 +315,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                         new XElement(Ns + "getetag", resource.ETag)),
                     new XElement(Ns + "status", "HTTP/1.1 200 OK"))));
         }
+
         return new XDocument(root);
     }
 
@@ -362,9 +368,13 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                         return true;
                 }
             }
+
             return false;
         }
-        catch { return false; }
+        catch
+        {
+            return false;
+        }
     }
 
     #endregion

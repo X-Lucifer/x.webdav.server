@@ -34,14 +34,10 @@ public class Program
             var builder = WebApplication.CreateSlimBuilder(args);
 
             var static_root = Environment.GetEnvironmentVariable("STATIC_ROOT");
-            if (!string.IsNullOrWhiteSpace(static_root))
-            {
-                builder.WebHost.UseWebRoot(static_root);
-            }
+            if (!string.IsNullOrWhiteSpace(static_root)) builder.WebHost.UseWebRoot(static_root);
 
             builder.Services.AddCors
-            (
-                x =>
+            (x =>
                 {
                     x.AddPolicy
                     (
@@ -67,7 +63,8 @@ public class Program
             builder.Services.Configure<ForwardedHeadersOptions>(x => { x.ForwardedHeaders = ForwardedHeaders.All; });
             builder.Services.AddLogging(x => { x.ClearProviders().AddNLogWeb(); });
             builder.Services.AddHttpContextAccessor();
-            builder.Services.AddScoped<IUserService>(x => new UserService(sqlite_config, x.GetRequiredService<ISsoConfig>(), x.GetRequiredService<ILogger<UserService>>()));
+            builder.Services.AddScoped<IUserService>(x => new UserService(sqlite_config,
+                x.GetRequiredService<ISsoConfig>(), x.GetRequiredService<ILogger<UserService>>()));
             builder.Services.AddAuthentication(x =>
             {
                 x.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -155,10 +152,7 @@ public class Program
     {
         var base_dir = Environment.GetEnvironmentVariable("DATA_DIR");
 
-        if (string.IsNullOrWhiteSpace(base_dir))
-        {
-            base_dir = Path.Combine(env.ContentRootPath, "data");
-        }
+        if (string.IsNullOrWhiteSpace(base_dir)) base_dir = Path.Combine(env.ContentRootPath, "data");
 
         foreach (var dir in new[] { "webdav", "caldav", "carddav" })
         {
@@ -173,13 +167,13 @@ public class Program
         await db.OpenAsync();
         await using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            CREATE TABLE IF NOT EXISTS AppUsers (
-                Id TEXT PRIMARY KEY,
-                UserName TEXT NOT NULL,
-                PasswordHash TEXT NOT NULL,
-                CreateTime TEXT NOT NULL
-            )
-            """;
+                          CREATE TABLE IF NOT EXISTS AppUsers (
+                              Id TEXT PRIMARY KEY,
+                              UserName TEXT NOT NULL,
+                              PasswordHash TEXT NOT NULL,
+                              CreateTime TEXT NOT NULL
+                          )
+                          """;
         await cmd.ExecuteNonQueryAsync();
 
         await using var check = db.CreateCommand();
@@ -188,7 +182,8 @@ public class Program
         if (count == 0)
         {
             await using var insert = db.CreateCommand();
-            insert.CommandText = "INSERT INTO AppUsers (Id, UserName, PasswordHash, CreateTime) VALUES (@id, @name, @hash, @time)";
+            insert.CommandText =
+                "INSERT INTO AppUsers (Id, UserName, PasswordHash, CreateTime) VALUES (@id, @name, @hash, @time)";
             insert.Parameters.AddWithValue("@id", Guid.NewGuid().ToString());
             insert.Parameters.AddWithValue("@name", "admin");
             insert.Parameters.AddWithValue("@hash", Encrypt("1q2w3E*"));
