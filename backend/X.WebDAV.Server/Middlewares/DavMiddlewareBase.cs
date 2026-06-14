@@ -152,7 +152,10 @@ public abstract class DavMiddlewareBase : IMiddleware
                 var colon = decoded.IndexOf(':');
                 if (colon >= 0) return decoded[..colon];
             }
-            catch { }
+            catch
+            {
+                //默认行为
+            }
         }
 
         return "default";
@@ -203,7 +206,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         return !lock_list.Any(l => string.Equals(l.Token, request_token, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string ComputeETag(DateTime last_write_time, long length)
+    protected static string ComputeETag(DateTime last_write_time, long length)
     {
         return "W/\"" + last_write_time.Ticks.ToString("x") + "-" + length.ToString("x") + "\"";
     }
