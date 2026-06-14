@@ -302,18 +302,27 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         string report_type = null;
         XDocument report_doc = null;
-        if (context.Request.ContentLength > 0)
+        try
         {
+            context.Request.EnableBuffering();
             using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
             var xml = await reader.ReadToEndAsync();
-            report_doc = XDocument.Parse(xml);
-            report_type = report_doc.Root?.Name.LocalName;
+            if (!string.IsNullOrWhiteSpace(xml))
+            {
+                report_doc = XDocument.Parse(xml);
+                report_type = report_doc.Root?.Name.LocalName;
+            }
+        }
+        catch
+        {
+            report_doc = null;
+            report_type = null;
         }
 
         var response = report_type switch
         {
             "calendar-multiget" => HandleCalendarMultiGet(report_doc, path, base_dir),
-            "calendar-query" => HandleCalendarQuery(report_doc, path, base_dir),
+            "calendar-query" or "sync-collection" => HandleCalendarQuery(report_doc, path, base_dir),
             _ => HandleDefaultReport(path, base_dir)
         };
 
