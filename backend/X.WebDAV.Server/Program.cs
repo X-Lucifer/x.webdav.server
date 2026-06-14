@@ -157,7 +157,19 @@ public class Program
         foreach (var dir in new[] { "webdav", "caldav", "carddav" })
         {
             var path = Path.Combine(base_dir, dir);
-            Directory.CreateDirectory(path);
+            if (!Directory.Exists(path))
+            {
+                Directory.CreateDirectory(path);
+            }
+        }
+
+        foreach (var dav in new[] { "caldav", "carddav" })
+        {
+            var default_path = Path.Combine(base_dir, dav, "default");
+            if (!Directory.Exists(default_path))
+            {
+                Directory.CreateDirectory(default_path);
+            }
         }
     }
 

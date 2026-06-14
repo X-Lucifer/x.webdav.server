@@ -8,6 +8,7 @@ namespace X.WebDAV.Server.Middlewares;
 public class CalDavHostMiddleware : DavMiddlewareBase
 {
     private static readonly XNamespace _cns = "urn:ietf:params:xml:ns:caldav";
+    private static readonly XNamespace _cs = "http://calendarserver.org/ns/";
 
     private static readonly FrozenSet<string> _cal_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -19,7 +20,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     protected override string LogLabel => "CalDAV";
     protected override string DefaultContentType => "text/calendar; charset=utf-8";
     protected override string AllowExtraMethods => ", MKCALENDAR";
-    protected override string DavExtensions => ", calendar-access, calendar-auto-schedule";
+    protected override string DavExtensions => ", calendar-access, calendar-auto-schedule, extended-mkcol";
     protected override bool SupportsDirectoryListing => true;
     protected override FrozenSet<string> SupportedMethods => _cal_methods;
 
@@ -37,20 +38,6 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         }
 
         return await base.HandleMethodDispatch(method, context, base_dir, token);
-    }
-
-    protected override async Task HandleMakeCollection(HttpContext context, string base_dir)
-    {
-        var req_path = context.Request.Path.Value?.TrimEnd('/') ?? "";
-        if (req_path.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
-            !req_path[(DavPath.Length + 1)..].Contains('/'))
-        {
-            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-            await context.Response.CompleteAsync();
-            return;
-        }
-
-        await base.HandleMakeCollection(context, base_dir);
     }
 
     #region PROPFIND
@@ -122,7 +109,8 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
         foreach (var resource in resources)
         {
             var response = new XElement(Ns + "response",
@@ -141,14 +129,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                     new XElement(Ns + "supportedlock"),
                     new XElement(Ns + "lockdiscovery"),
                     new XElement(Ns + "current-user-privilege-set"),
+                    new XElement(Ns + "owner"),
                     new XElement(Ns + "current-user-principal"),
+                    new XElement(Ns + "principal-collection-set"),
+                    new XElement(Ns + "supported-report-set"),
+                    new XElement(Ns + "sync-token"),
+                    new XElement(_cs + "getctag"),
                     new XElement(_cns + "calendar-description"),
                     new XElement(_cns + "calendar-timezone"),
                     new XElement(_cns + "supported-calendar-component-set"),
                     new XElement(_cns + "calendar-home-set"),
-                    new XElement(_cns + "schedule-inbox-URL"),
-                    new XElement(_cns + "schedule-outbox-URL"),
-                    new XElement(_cns + "calendar-user-address-set"),
                     new XElement(_cns + "calendar-data")
                 );
                 response.Add(new XElement(Ns + "propstat", prop_name_elements,
@@ -161,15 +151,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                 var path_trimmed = resource.Path.TrimEnd('/');
                 var is_root = resource.IsCollection &&
                               string.Equals(path_trimmed, DavPath, StringComparison.OrdinalIgnoreCase);
-                var is_calendar = resource.IsCollection && (is_root ||
-                    (path_trimmed.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
-                     !path_trimmed[(DavPath.Length + 1)..].Contains('/')));
-                var display_name = is_root ? "Calendar" : resource.Name;
+                var is_calendar = resource.IsCollection && !is_root &&
+                    path_trimmed.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
+                    !path_trimmed[(DavPath.Length + 1)..].Contains('/');
+                var display_name = is_root ? "" : resource.Name;
 
                 AddPropIfRequested(prop_elements, Ns + "displayname", display_name, requested_props, mode);
                 if (resource.IsCollection)
                 {
                     var res_type_children = new List<XElement> { new(Ns + "collection") };
+                    if (is_root) res_type_children.Add(new(Ns + "principal"));
                     if (is_calendar) res_type_children.Add(new(_cns + "calendar"));
                     AddPropIfRequested(prop_elements, Ns + "resourcetype",
                         res_type_children.ToArray(), requested_props, mode);
@@ -209,22 +200,50 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                             new XElement(Ns + "timeout", "Second-3600"),
                             new XElement(Ns + "locktoken", new XElement(Ns + "href", resource.LockToken)))));
 
-                if (resource.IsCollection && is_calendar)
-                {
-                    if (is_root)
-                    {
-                        AddPropIfRequested(prop_elements, Ns + "current-user-principal",
-                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                        AddPropIfRequested(prop_elements, _cns + "calendar-home-set",
-                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                    }
+                AddPropIfRequested(prop_elements, Ns + "owner",
+                    new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
 
+                if (resource.IsCollection && is_root)
+                {
+                    AddPropIfRequested(prop_elements, Ns + "current-user-principal",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                    AddPropIfRequested(prop_elements, _cns + "calendar-home-set",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "principal-collection-set",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                }
+
+                if (is_calendar)
+                {
                     AddPropIfRequested(prop_elements, _cns + "calendar-description",
-                        is_root ? "Calendar" : resource.Name, requested_props, mode);
+                        resource.Name, requested_props, mode);
                     AddPropIfRequested(prop_elements, _cns + "supported-calendar-component-set",
                         new XElement(_cns + "comp", new XAttribute("name", "VEVENT")),
                         requested_props, mode);
+                    AddPropIfRequested(prop_elements, _cs + "getctag", resource.ETag, requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "sync-token",
+                        "data:,sync-" + Convert.ToHexStringLower(
+                            System.Security.Cryptography.SHA256.HashData(
+                                System.Text.Encoding.UTF8.GetBytes(resource.Path)))[..16],
+                        requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "supported-report-set",
+                        new object[]
+                        {
+                            BuildSupportedReport(Ns, "sync-collection"),
+                            BuildSupportedReport(_cns, "calendar-multiget"),
+                            BuildSupportedReport(_cns, "calendar-query")
+                        }, requested_props, mode, true);
                 }
+
+                AddPropIfRequested(prop_elements, Ns + "current-user-privilege-set",
+                    new object[]
+                    {
+                        new XElement(Ns + "privilege", new XElement(Ns + "all")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "read")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "write")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "write-content")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "write-properties"))
+                    }, requested_props, mode, true);
 
                 if (dead_properties != null)
                 {
@@ -252,6 +271,13 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             return true;
         if (requested_props != null) return requested_props.Contains(prop_name);
         return false;
+    }
+
+    private static XElement BuildSupportedReport(XNamespace ns, string reportName)
+    {
+        return new XElement(Ns + "supported-report",
+            new XElement(Ns + "report",
+                new XElement(ns + reportName)));
     }
 
     private static void AddPropIfRequested(List<object> list, XName name, object value, HashSet<string> requested_props,
@@ -323,6 +349,11 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         {
             "calendar-multiget" => HandleCalendarMultiGet(report_doc, path, base_dir),
             "calendar-query" or "sync-collection" => HandleCalendarQuery(report_doc, path, base_dir),
+            "expand-property" or "principal-search-property-set" or "principal-property-search" =>
+                new XDocument(new XElement(Ns + "multistatus",
+                    new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+                    new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName),
+                    new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName))),
             _ => HandleDefaultReport(path, base_dir)
         };
 
@@ -336,7 +367,8 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
 
         var hrefs = report_doc?.Descendants(Ns + "href")
             .Select(x => x.Value.TrimEnd('/'))
@@ -359,7 +391,19 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
+
+        var client_token = report_doc?.Root?.Element(Ns + "sync-token")?.Value ?? "";
+        var current_token = "data:,sync-" + Convert.ToHexStringLower(
+            System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(dir_path)))[..16];
+        if (!string.IsNullOrEmpty(client_token) &&
+            string.Equals(client_token.Trim(), current_token, StringComparison.Ordinal))
+        {
+            root.Add(new XElement(Ns + "sync-token", current_token));
+            return new XDocument(root);
+        }
 
         DateTime? time_start = null, time_end = null;
         if (report_doc != null)
@@ -393,7 +437,8 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
         foreach (var file in Directory.GetFiles(dir_path, "*.ics"))
         {
             var info = new FileInfo(file);

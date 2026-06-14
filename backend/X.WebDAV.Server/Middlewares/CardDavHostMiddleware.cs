@@ -6,29 +6,16 @@ namespace X.WebDAV.Server.Middlewares;
 public class CardDavHostMiddleware : DavMiddlewareBase
 {
     private static readonly XNamespace _cns = "urn:ietf:params:xml:ns:carddav";
+    private static readonly XNamespace _cs = "http://calendarserver.org/ns/";
 
     protected override string DavPath => "/carddav";
     protected override string LogLabel => "CardDAV";
     protected override string DefaultContentType => "text/vcard; charset=utf-8";
-    protected override string DavExtensions => ", addressbook";
+    protected override string DavExtensions => ", addressbook, extended-mkcol";
     protected override bool SupportsDirectoryListing => true;
 
     public CardDavHostMiddleware(IWebHostEnvironment env, ILogger<CardDavHostMiddleware> logger) : base(env, logger)
     {
-    }
-
-    protected override async Task HandleMakeCollection(HttpContext context, string base_dir)
-    {
-        var req_path = context.Request.Path.Value?.TrimEnd('/') ?? "";
-        if (req_path.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
-            !req_path[(DavPath.Length + 1)..].Contains('/'))
-        {
-            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-            await context.Response.CompleteAsync();
-            return;
-        }
-
-        await base.HandleMakeCollection(context, base_dir);
     }
 
     #region PROPFIND
@@ -100,7 +87,8 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "CR", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
         foreach (var resource in resources)
         {
             var response = new XElement(Ns + "response",
@@ -119,7 +107,12 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                     new XElement(Ns + "supportedlock"),
                     new XElement(Ns + "lockdiscovery"),
                     new XElement(Ns + "current-user-privilege-set"),
+                    new XElement(Ns + "owner"),
                     new XElement(Ns + "current-user-principal"),
+                    new XElement(Ns + "principal-collection-set"),
+                    new XElement(Ns + "supported-report-set"),
+                    new XElement(Ns + "sync-token"),
+                    new XElement(_cs + "getctag"),
                     new XElement(_cns + "addressbook-description"),
                     new XElement(_cns + "supported-address-data"),
                     new XElement(_cns + "addressbook-home-set"),
@@ -135,15 +128,16 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                 var path_trimmed = resource.Path.TrimEnd('/');
                 var is_root = resource.IsCollection &&
                               string.Equals(path_trimmed, DavPath, StringComparison.OrdinalIgnoreCase);
-                var is_addressbook = resource.IsCollection && (is_root ||
-                    (path_trimmed.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
-                     !path_trimmed[(DavPath.Length + 1)..].Contains('/')));
-                var display_name = is_root ? "Contacts" : resource.Name;
+                var is_addressbook = resource.IsCollection && !is_root &&
+                    path_trimmed.StartsWith(DavPath + "/", StringComparison.OrdinalIgnoreCase) &&
+                    !path_trimmed[(DavPath.Length + 1)..].Contains('/');
+                var display_name = is_root ? "" : resource.Name;
 
                 AddPropIfRequested(prop_elements, Ns + "displayname", display_name, requested_props, mode);
                 if (resource.IsCollection)
                 {
                     var res_type_children = new List<XElement> { new(Ns + "collection") };
+                    if (is_root) res_type_children.Add(new(Ns + "principal"));
                     if (is_addressbook) res_type_children.Add(new(_cns + "addressbook"));
                     AddPropIfRequested(prop_elements, Ns + "resourcetype",
                         res_type_children.ToArray(), requested_props, mode);
@@ -183,23 +177,51 @@ public class CardDavHostMiddleware : DavMiddlewareBase
                             new XElement(Ns + "timeout", "Second-3600"),
                             new XElement(Ns + "locktoken", new XElement(Ns + "href", resource.LockToken)))));
 
-                if (resource.IsCollection && is_addressbook)
-                {
-                    if (is_root)
-                    {
-                        AddPropIfRequested(prop_elements, Ns + "current-user-principal",
-                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                        AddPropIfRequested(prop_elements, _cns + "addressbook-home-set",
-                            new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
-                    }
+                AddPropIfRequested(prop_elements, Ns + "owner",
+                    new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
 
+                if (resource.IsCollection && is_root)
+                {
+                    AddPropIfRequested(prop_elements, Ns + "current-user-principal",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                    AddPropIfRequested(prop_elements, _cns + "addressbook-home-set",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "principal-collection-set",
+                        new XElement(Ns + "href", DavPath + "/"), requested_props, mode);
+                }
+
+                if (is_addressbook)
+                {
                     AddPropIfRequested(prop_elements, _cns + "addressbook-description",
-                        is_root ? "Address Book" : resource.Name, requested_props, mode);
+                        resource.Name, requested_props, mode);
                     AddPropIfRequested(prop_elements, _cns + "supported-address-data",
                         new XElement(_cns + "address-data-type", new XAttribute("content-type", "text/vcard"),
                             new XAttribute("version", "4.0")),
                         requested_props, mode);
+                    AddPropIfRequested(prop_elements, _cs + "getctag", resource.ETag, requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "sync-token",
+                        "data:,sync-" + Convert.ToHexStringLower(
+                            System.Security.Cryptography.SHA256.HashData(
+                                System.Text.Encoding.UTF8.GetBytes(resource.Path)))[..16],
+                        requested_props, mode);
+                    AddPropIfRequested(prop_elements, Ns + "supported-report-set",
+                        new object[]
+                        {
+                            BuildSupportedReport(Ns, "sync-collection"),
+                            BuildSupportedReport(_cns, "addressbook-multiget"),
+                            BuildSupportedReport(_cns, "addressbook-query")
+                        }, requested_props, mode, true);
                 }
+
+                AddPropIfRequested(prop_elements, Ns + "current-user-privilege-set",
+                    new object[]
+                    {
+                        new XElement(Ns + "privilege", new XElement(Ns + "all")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "read")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "write")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "write-content")),
+                        new XElement(Ns + "privilege", new XElement(Ns + "write-properties"))
+                    }, requested_props, mode, true);
 
                 if (dead_properties != null)
                 {
@@ -227,6 +249,13 @@ public class CardDavHostMiddleware : DavMiddlewareBase
             return true;
         if (requested_props != null) return requested_props.Contains(prop_name);
         return false;
+    }
+
+    private static XElement BuildSupportedReport(XNamespace ns, string reportName)
+    {
+        return new XElement(Ns + "supported-report",
+            new XElement(Ns + "report",
+                new XElement(ns + reportName)));
     }
 
     private static void AddPropIfRequested(List<object> list, XName name, object value, HashSet<string> requested_props,
@@ -276,13 +305,21 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         XDocument response;
         switch (report_type)
         {
-            case "addressbook-multiget":
-                response = HandleAddressBookMultiGet(report_doc, path, base_dir);
-                break;
-            case "addressbook-query":
-            case "sync-collection":
-                response = HandleAddressBookQuery(report_doc, path, base_dir);
-                break;
+                case "addressbook-multiget":
+                    response = HandleAddressBookMultiGet(report_doc, path, base_dir);
+                    break;
+                case "addressbook-query":
+                case "sync-collection":
+                    response = HandleAddressBookQuery(report_doc, path, base_dir);
+                    break;
+                case "expand-property":
+                case "principal-search-property-set":
+                case "principal-property-search":
+                    response = new XDocument(new XElement(Ns + "multistatus",
+                        new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+                        new XAttribute(XNamespace.Xmlns + "CR", _cns.NamespaceName),
+                        new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName)));
+                    break;
             default:
                 response = HandleDefaultReport(path, base_dir);
                 break;
@@ -298,7 +335,8 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "CR", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
 
         var hrefs = report_doc?.Descendants(Ns + "href")
             .Select(x => x.Value.TrimEnd('/'))
@@ -322,7 +360,19 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "CR", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
+
+        var client_token = report_doc?.Root?.Element(Ns + "sync-token")?.Value ?? "";
+        var current_token = "data:,sync-" + Convert.ToHexStringLower(
+            System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(dir_path)))[..16];
+        if (!string.IsNullOrEmpty(client_token) &&
+            string.Equals(client_token.Trim(), current_token, StringComparison.Ordinal))
+        {
+            root.Add(new XElement(Ns + "sync-token", current_token));
+            return new XDocument(root);
+        }
 
         var prop_filters = new List<(string name, string match)>();
         if (report_doc != null)
@@ -355,7 +405,8 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     {
         var root = new XElement(Ns + "multistatus",
             new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _cns.NamespaceName));
+            new XAttribute(XNamespace.Xmlns + "CR", _cns.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
         foreach (var file in Directory.GetFiles(dir_path, "*.vcf"))
         {
             var info = new FileInfo(file);
