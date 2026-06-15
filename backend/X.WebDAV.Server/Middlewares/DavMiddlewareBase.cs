@@ -9,19 +9,19 @@ public abstract class DavMiddlewareBase : IMiddleware
 {
     protected static readonly XNamespace Ns = "DAV:";
 
-    private static readonly FrozenSet<string> _base_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    protected static readonly FrozenSet<string> _base_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK",
         "PROPPATCH"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly ConcurrentDictionary<string, List<LockInfo>> _locks = new(StringComparer.OrdinalIgnoreCase);
+    protected static readonly ConcurrentDictionary<string, List<LockInfo>> _locks = new(StringComparer.OrdinalIgnoreCase);
 
     protected static ConcurrentDictionary<string, Dictionary<string, string>> DeadProperties { get; } =
         new(StringComparer.OrdinalIgnoreCase);
 
-    private readonly IWebHostEnvironment _env;
-    private readonly ILogger _logger;
+    protected readonly IWebHostEnvironment _env;
+    protected readonly ILogger _logger;
 
     protected abstract string DavPath { get; }
     protected abstract string LogLabel { get; }
@@ -176,14 +176,14 @@ public abstract class DavMiddlewareBase : IMiddleware
             : Path.Join(basedir, path.TrimStart(Path.DirectorySeparatorChar)).Replace("\\", "/");
     }
 
-    private static void EnsureParentDirectoryExists(string file_path)
+    protected static void EnsureParentDirectoryExists(string file_path)
     {
         var parent = Path.GetDirectoryName(file_path);
         if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
             Directory.CreateDirectory(parent);
     }
 
-    private static string GetLockTokenFromHeader(HttpContext context)
+    protected static string GetLockTokenFromHeader(HttpContext context)
     {
         if (context.Request.Headers.TryGetValue("If", out var if_header))
         {
@@ -197,14 +197,14 @@ public abstract class DavMiddlewareBase : IMiddleware
         return null;
     }
 
-    private static void PurgeExpiredLocks(string path)
+    protected static void PurgeExpiredLocks(string path)
     {
         if (!_locks.TryGetValue(path, out var lock_list)) return;
         lock_list.RemoveAll(l => l.IsExpired);
         if (lock_list.Count == 0) _locks.TryRemove(path, out _);
     }
 
-    private static bool IsLockedByOthers(string local_path, string request_token)
+    protected static bool IsLockedByOthers(string local_path, string request_token)
     {
         PurgeExpiredLocks(local_path);
         if (!_locks.TryGetValue(local_path, out var lock_list) || lock_list.Count == 0)
@@ -284,7 +284,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         return resource;
     }
 
-    private static void CopyDirectory(string src, string dest)
+    protected static void CopyDirectory(string src, string dest)
     {
         if (!Directory.Exists(dest))
             Directory.CreateDirectory(dest);
@@ -306,7 +306,7 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     #region Handlers
 
-    private async Task HandleOptions(HttpContext context)
+    protected async Task HandleOptions(HttpContext context)
     {
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentLength = 0;
@@ -319,7 +319,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleGet(HttpContext context, string base_dir, CancellationToken token = default)
+    protected async Task HandleGet(HttpContext context, string base_dir, CancellationToken token = default)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (File.Exists(path))
@@ -348,7 +348,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleHead(HttpContext context, string base_dir)
+    protected async Task HandleHead(HttpContext context, string base_dir)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (File.Exists(path))
@@ -389,7 +389,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandlePut(HttpContext context, string base_dir, CancellationToken token = default)
+    protected virtual async Task HandlePut(HttpContext context, string base_dir, CancellationToken token = default)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (IsLockedByOthers(path, GetLockTokenFromHeader(context)))
@@ -406,7 +406,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleDelete(HttpContext context, string base_dir)
+    protected async Task HandleDelete(HttpContext context, string base_dir)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (IsLockedByOthers(path, GetLockTokenFromHeader(context)))
@@ -434,7 +434,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleMove(HttpContext context, string base_dir)
+    protected async Task HandleMove(HttpContext context, string base_dir)
     {
         var src = GetLocalPath(base_dir, context.Request.Path);
         var is_dest = context.Request.Headers.TryGetValue("Destination", out var destination);
@@ -480,7 +480,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleCopy(HttpContext context, string base_dir)
+    protected async Task HandleCopy(HttpContext context, string base_dir)
     {
         var src = GetLocalPath(base_dir, context.Request.Path);
         var is_dest = context.Request.Headers.TryGetValue("Destination", out var destination);
@@ -512,7 +512,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleLock(HttpContext context, string base_dir)
+    protected async Task HandleLock(HttpContext context, string base_dir)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
 
@@ -598,7 +598,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await BuildLockResponse(context, lock_scope, lock_type, lock_owner, token);
     }
 
-    private static async Task BuildLockResponse(HttpContext context,
+    protected static async Task BuildLockResponse(HttpContext context,
         string lock_scope, string lock_type, string lock_owner, string token)
     {
         var prop = new XElement(Ns + "prop",
@@ -628,7 +628,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandleUnlock(HttpContext context, string base_dir)
+    protected async Task HandleUnlock(HttpContext context, string base_dir)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
 
@@ -662,7 +662,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         await context.Response.CompleteAsync();
     }
 
-    private async Task HandlePropPatch(HttpContext context, string base_dir, CancellationToken token = default)
+    protected async Task HandlePropPatch(HttpContext context, string base_dir, CancellationToken token = default)
     {
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (!File.Exists(path) && !Directory.Exists(path))

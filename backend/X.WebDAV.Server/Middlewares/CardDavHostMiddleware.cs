@@ -21,10 +21,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 
     public CardDavHostMiddleware(IWebHostEnvironment env, ILogger<CardDavHostMiddleware> logger) : base(env, logger) { }
 
-    // ========================================================================
-    // 路径分类 — 参照 Radicale 的文件系统驱动的类型判断
-    // ========================================================================
-
     /// <summary>
     /// Radicale 风格：通过文件系统内容判断类型。
     ///   parts.Length=1 → 根（非 principal，仅 collection）
@@ -303,10 +299,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         return props;
     }
 
-    // ========================================================================
-    // REPORT — 参照 Radicale app/report.py
-    // ========================================================================
-
     protected override async Task HandleReport(HttpContext context, string base_dir)
     {
         var dir_path = GetLocalPath(base_dir, context.Request.Path);
@@ -335,6 +327,37 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         context.Response.ContentType = "application/xml; charset=utf-8";
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;
         await context.Response.WriteAsync(XmlToString(response));
+    }
+
+    protected override async Task HandlePut(HttpContext context, string base_dir, CancellationToken token = default)
+    {
+        var path = GetLocalPath(base_dir, context.Request.Path);
+
+        // 非 vCard 文件仍走默认 DAV PUT，不影响其它 CardDAV 附属文件。
+        if (!VCardImportHelper.IsVCardFile(path))
+        {
+            await base.HandlePut(context, base_dir, token);
+            return;
+        }
+
+        if (IsLockedByOthers(path, GetLockTokenFromHeader(context)))
+        {
+            context.Response.StatusCode = StatusCodes.Status423Locked;
+            await context.Response.CompleteAsync();
+            return;
+        }
+
+        using var reader = new StreamReader(
+                                            context.Request.Body,
+                                            Encoding.UTF8,
+                                            detectEncodingFromByteOrderMarks: true,
+                                            leaveOpen: false);
+
+        var content = await reader.ReadToEndAsync(token);
+        await VCardImportHelper.SaveAsync(path, content, token);
+
+        context.Response.StatusCode = StatusCodes.Status201Created;
+        await context.Response.CompleteAsync();
     }
 
     /// <summary>sync-collection REPORT（RFC 6578）</summary>
@@ -400,10 +423,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 
         return new XDocument(new XDeclaration("1.0", "utf-8", null), multistatus);
     }
-
-    // ========================================================================
-    // XML 构建辅助
-    // ========================================================================
 
     private XElement BuildAddressDataResponse(string href, string file_path, FileInfo info)
     {
@@ -474,10 +493,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         new(Ns + "supported-report",
             new XElement(Ns + "report", new XElement(name)));
 
-    // ========================================================================
-    // REPORT body 解析
-    // ========================================================================
-
     private static async Task<(string? type, XDocument? doc)> ParseReportBody(HttpContext context)
     {
         try
@@ -505,10 +520,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         }
         return list;
     }
-
-    // ========================================================================
-    // vCard 匹配
-    // ========================================================================
 
     private static bool MatchVCardProps(string vcf_path, List<(string name, string match)> filters)
     {
@@ -548,9 +559,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         return false;
     }
 
-    // ========================================================================
-    // Token / Hash 计算（Radicale 风格：内容驱动）
-    // ========================================================================
 
     private static string ComputeSyncToken(string path_trimmed)
     {
@@ -615,9 +623,6 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         catch { return false; }
     }
 
-    // ========================================================================
-    // 属性过滤辅助
-    // ========================================================================
 
     private static bool IsRequested(string name, string? mode, HashSet<string>? requested)
     {

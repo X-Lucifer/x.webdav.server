@@ -5,6 +5,8 @@
 //  ------ Date：2025/06/12
 
 using System.Collections.Frozen;
+using System.Text;
+using X.WebDAV.Server.Middlewares;
 using X.WebDAV.Server.Models.Dtos;
 using X.WebDAV.Server.Services;
 
@@ -155,8 +157,11 @@ public static class ManageEndpoints
         return Results.File(file_path, ct);
     }
 
-    private static async Task<IResult> WriteFileContent(IWebHostEnvironment env, FileContentVo input, string path = "",
-        string type = "webdav")
+    private static async Task<IResult> WriteFileContent(IWebHostEnvironment env,
+                                                        FileContentVo input,
+                                                        string path = "",
+                                                        string type = "webdav"
+    )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
             return Json(new ApiResult<bool>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultBoolean);
@@ -164,18 +169,29 @@ public static class ManageEndpoints
         var base_dir = GetDataRoot(env);
         var file_path = NormalizePath(base_dir, root_name, path);
 
+        // 只处理 CardDAV 的 vCard 文件。
+        // WebDAV / CalDAV / 其它文件类型保持原始写入逻辑。
+        if (IsCardDavVCard(type, file_path))
+        {
+            var result = await VCardImportHelper.SaveAsync(file_path, input.Content ?? "");
+            return Json(new ApiResult<bool>().Success(result.Count > 0), AppJsonSerializerContext.Default.ApiResultBoolean);
+        }
+
         EnsureParentDir(file_path);
-        await File.WriteAllTextAsync(file_path, input.Content);
+        await File.WriteAllTextAsync(file_path, input.Content ?? "");
         return Json(new ApiResult<bool>().Success(true), AppJsonSerializerContext.Default.ApiResultBoolean);
     }
 
-    private static async Task<IResult> UploadFile(HttpContext ctx, IWebHostEnvironment env, string path = "",
-        string type = "webdav")
+    private static async Task<IResult> UploadFile(HttpContext ctx,
+                                                  IWebHostEnvironment env,
+                                                  string path = "",
+                                                  string type = "webdav"
+    )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
             return Json(new ApiResult<int>().Error("不支持的类型"), AppJsonSerializerContext.Default.ApiResultInt32);
 
-        var form = await ctx.Request.ReadFormAsync();
+        var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
         if (form.Files.Count == 0)
             return Json(new ApiResult<int>().Error("请选择文件"), AppJsonSerializerContext.Default.ApiResultInt32);
 
@@ -186,10 +202,29 @@ public static class ManageEndpoints
         foreach (var file in form.Files)
         {
             if (file.Length == 0) continue;
+
             var file_path = Path.Combine(dir_path, file.FileName);
+
+            // 只处理 CardDAV 的 vCard 文件。
+            // 多联系人 .vcf 会被拆成多个 hash.vcf，并且不会保留原始聚合文件。
+            if (IsCardDavVCard(type, file_path))
+            {
+                using var reader = new StreamReader(
+                                                    file.OpenReadStream(),
+                                                    Encoding.UTF8,
+                                                    detectEncodingFromByteOrderMarks: true);
+
+                var content = await reader.ReadToEndAsync(ctx.RequestAborted);
+                var result = await VCardImportHelper.SaveAsync(file_path, content, ctx.RequestAborted);
+
+                // CardDAV 场景下 count 表示导入后的联系人数量，不是上传文件数量。
+                count += result.Count;
+                continue;
+            }
+
             EnsureParentDir(file_path);
             await using var stream = new FileStream(file_path, FileMode.Create);
-            await file.CopyToAsync(stream);
+            await file.CopyToAsync(stream, ctx.RequestAborted);
             count++;
         }
 
@@ -362,16 +397,19 @@ public static class ManageEndpoints
     private static string GetDataRoot(IWebHostEnvironment env)
     {
         var data_dir = Environment.GetEnvironmentVariable("DATA_DIR");
-
-        if (!string.IsNullOrWhiteSpace(data_dir)) return data_dir;
-
-        return Path.Combine(env.ContentRootPath, "data");
+        return !string.IsNullOrWhiteSpace(data_dir) ? data_dir : Path.Combine(env.ContentRootPath, "data");
     }
 
     private static string GetContentType(string file_name)
     {
         var ext = Path.GetExtension(file_name);
-        return _content_types.TryGetValue(ext, out var ct) ? ct : "application/octet-stream";
+        return _content_types.GetValueOrDefault(ext, "application/octet-stream");
+    }
+
+    private static bool IsCardDavVCard(string type, string file_path)
+    {
+        return type.Equals("carddav", StringComparison.OrdinalIgnoreCase)
+            && VCardImportHelper.IsVCardFile(file_path);
     }
 
     #endregion
