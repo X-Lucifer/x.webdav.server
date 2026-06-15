@@ -15,6 +15,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 {
     private static readonly XNamespace _c = "urn:ietf:params:xml:ns:caldav";
     private static readonly XNamespace _cs = "http://calendarserver.org/ns/";
+    private const string SyncTokenPrefix = "data:,x-webdav-caldav-sync-";
 
     private static readonly FrozenSet<string> _methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -29,18 +30,19 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     protected override string DavExtensions => ", calendar-access, calendar-auto-schedule, extended-mkcol";
     protected override FrozenSet<string> SupportedMethods => _methods;
 
-    public CalDavHostMiddleware(IWebHostEnvironment env, ILogger<CalDavHostMiddleware> logger) : base(env, logger) { }
+    public CalDavHostMiddleware(IWebHostEnvironment env, ILogger<CalDavHostMiddleware> logger) : base(env, logger)
+    {
+    }
 
-    // ========================================================================
-    // MKCALENDAR — 参照 Radicale app/mkcalendar.py
-    // ========================================================================
-
-    protected override async Task<bool> HandleMethodDispatch(string method, HttpContext context, string base_dir,
-        CancellationToken token)
+    protected override async Task<bool> HandleMethodDispatch(string method,
+                                                             HttpContext context,
+                                                             string base_dir,
+                                                             CancellationToken token
+    )
     {
         if (method == "MKCALENDAR")
         {
-            var path = GetLocalPath(base_dir, context.Request.Path);
+            var path = GetLocalPath(base_dir, DecodeHrefPath(context.Request.Path.Value ?? string.Empty));
             if (!Directory.Exists(path))
             {
                 Directory.CreateDirectory(path);
@@ -50,15 +52,44 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             {
                 context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
             }
+
             await context.Response.CompleteAsync();
             return true;
         }
+
         return await base.HandleMethodDispatch(method, context, base_dir, token);
     }
 
-    // ========================================================================
-    // 路径分类
-    // ========================================================================
+    protected override async Task HandlePut(HttpContext context, string base_dir, CancellationToken token = default)
+    {
+        var path = GetLocalPath(base_dir, context.Request.Path);
+
+        if (!ICalendarImportHelper.IsICalendarFile(path))
+        {
+            await base.HandlePut(context, base_dir, token);
+            return;
+        }
+
+        if (IsLockedByOthers(path, GetLockTokenFromHeader(context)))
+        {
+            context.Response.StatusCode = StatusCodes.Status423Locked;
+            await context.Response.CompleteAsync();
+            return;
+        }
+
+        using var reader = new StreamReader(
+                                            context.Request.Body,
+                                            Encoding.UTF8,
+                                            true,
+                                            leaveOpen: false);
+
+        var content = await reader.ReadToEndAsync(token);
+        await ICalendarImportHelper.SaveAsync(path, content, token);
+
+        context.Response.StatusCode = StatusCodes.Status201Created;
+        await context.Response.CompleteAsync();
+    }
+
 
     private static (bool isRoot, bool isPrincipal, bool isCalendar)
         Classify(string path_trimmed, string local_path)
@@ -67,22 +98,24 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         var isDir = Directory.Exists(local_path);
 
         if (parts.Length == 1)
+        {
             return (true, false, false);
+        }
 
         // 文件不是 collection，全部返回 false
         if (!isDir)
+        {
             return (false, false, false);
+        }
 
         if (parts.Length >= 3)
+        {
             return (false, false, true); // ≥3 段目录 → calendar
+        }
 
         // 2 段目录：永远是 principal（Radicale: /{user}/ 仅是 principal，不是 calendar）
         return (false, true, false);
     }
-
-    // ========================================================================
-    // PROPFIND — 参照 Radicale app/propfind.py
-    // ========================================================================
 
     protected override async Task HandlePropFind(HttpContext context, string base_dir, CancellationToken token)
     {
@@ -93,15 +126,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             return;
         }
 
-        var path = GetLocalPath(base_dir, context.Request.Path);
+        var request_href = DecodeHrefPath(context.Request.Path.Value ?? string.Empty).TrimEnd('/');
+        var path = GetLocalPath(base_dir, request_href);
         var is_dir = Directory.Exists(path);
         var is_file = File.Exists(path);
 
         if (!is_dir && !is_file)
         {
-            var req_path = context.Request.Path.Value ?? "";
+            var req_path = DecodeHrefPath(context.Request.Path.Value ?? string.Empty);
             if (req_path.StartsWith(DavPath, StringComparison.OrdinalIgnoreCase)
-                && !Path.HasExtension(path))
+             && !Path.HasExtension(path))
             {
                 Directory.CreateDirectory(path);
                 is_dir = true;
@@ -118,9 +152,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         if (is_dir)
         {
-            var href_prefix = (context.Request.Path.Value ?? "").TrimEnd('/');
+            var href_prefix = request_href;
             var dir_info = new DirectoryInfo(path);
-            resources.Add(MakeResource(href_prefix, dir_info.Name, true, dir_info.LastWriteTime, 0, path));
+
+            resources.Add(MakeResource(
+                                       href_prefix,
+                                       dir_info.Name,
+                                       true,
+                                       dir_info.LastWriteTime,
+                                       0,
+                                       path));
 
             if (depth == "1")
             {
@@ -129,14 +170,24 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                     if (Directory.Exists(entry))
                     {
                         var info = new DirectoryInfo(entry);
-                        resources.Add(MakeResource(href_prefix + "/" + info.Name, info.Name, true,
-                            info.LastWriteTime, 0, entry));
+                        resources.Add(MakeResource(
+                                                   href_prefix + "/" + info.Name,
+                                                   info.Name,
+                                                   true,
+                                                   info.LastWriteTime,
+                                                   0,
+                                                   entry));
                     }
                     else if (File.Exists(entry))
                     {
                         var info = new FileInfo(entry);
-                        resources.Add(MakeResource(href_prefix + "/" + info.Name, info.Name, false,
-                            info.LastWriteTime, info.Length, entry));
+                        resources.Add(MakeResource(
+                                                   href_prefix + "/" + info.Name,
+                                                   info.Name,
+                                                   false,
+                                                   info.LastWriteTime,
+                                                   info.Length,
+                                                   entry));
                     }
                 }
             }
@@ -144,7 +195,13 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         else
         {
             var fi = new FileInfo(path);
-            resources.Add(MakeResource(context.Request.Path, fi.Name, false, fi.LastWriteTime, fi.Length, path));
+            resources.Add(MakeResource(
+                                       request_href,
+                                       fi.Name,
+                                       false,
+                                       fi.LastWriteTime,
+                                       fi.Length,
+                                       path));
         }
 
         var response = BuildPropFindResponse(context, base_dir, resources, mode, requested_props);
@@ -154,29 +211,34 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     }
 
     private XDocument BuildPropFindResponse(
-        HttpContext context, string base_dir,
+        HttpContext context,
+        string base_dir,
         IEnumerable<WebDavResource> resources,
-        string mode, HashSet<string>? requested_props)
+        string mode,
+        HashSet<string>? requested_props
+    )
     {
         var multistatus = new XElement(Ns + "multistatus",
-            new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _c.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
+                                       new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+                                       new XAttribute(XNamespace.Xmlns + "C", _c.NamespaceName),
+                                       new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
 
         var user_name = GetUserName(context);
-        var principal_href = DavPath + "/" + user_name + "/";
-        var root_href = DavPath + "/";
+        var principal_href = EncodeHref(DavPath + "/" + user_name + "/", true);
+        var root_href = EncodeHref(DavPath + "/", true);
 
         foreach (var res in resources)
         {
-            var href = res.Path.Replace("\\", "/");
-            var response = new XElement(Ns + "response", new XElement(Ns + "href", href));
+            var href = DecodeHrefPath(res.Path.Replace("\\", "/"));
+            var encoded_href = EncodeHref(href, res.IsCollection);
+
+            var response = new XElement(Ns + "response", new XElement(Ns + "href", encoded_href));
 
             if (string.Equals(mode, "propname", StringComparison.OrdinalIgnoreCase))
             {
                 response.Add(new XElement(Ns + "propstat",
-                    BuildPropNameElement(),
-                    new XElement(Ns + "status", "HTTP/1.1 200 OK")));
+                                          BuildPropNameElement(),
+                                          new XElement(Ns + "status", "HTTP/1.1 200 OK")));
             }
             else
             {
@@ -185,14 +247,16 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                 var (is_root, is_principal, is_calendar) = Classify(path_trimmed, local_path);
 
                 if (is_root && !HasUserDirs(local_path))
+                {
                     is_principal = true;
+                }
 
                 var props = BuildResourceProps(res, is_root, is_principal, is_calendar,
-                    principal_href, root_href, mode, requested_props);
+                                               principal_href, root_href, mode, requested_props);
 
                 response.Add(new XElement(Ns + "propstat",
-                    new XElement(Ns + "prop", props),
-                    new XElement(Ns + "status", "HTTP/1.1 200 OK")));
+                                          new XElement(Ns + "prop", props),
+                                          new XElement(Ns + "status", "HTTP/1.1 200 OK")));
             }
 
             multistatus.Add(response);
@@ -203,25 +267,38 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
     private List<object> BuildResourceProps(
         WebDavResource res,
-        bool is_root, bool is_principal, bool is_calendar,
-        string principal_href, string root_href,
-        string mode, HashSet<string>? requested_props)
+        bool is_root,
+        bool is_principal,
+        bool is_calendar,
+        string principal_href,
+        string root_href,
+        string mode,
+        HashSet<string>? requested_props
+    )
     {
         var props = new List<object>();
-        var path_trimmed = res.Path.TrimEnd('/');
+        var path_trimmed = DecodeHrefPath(res.Path).TrimEnd('/');
 
         // displayname
         AddProp(props, Ns + "displayname", is_principal ? "" : res.Name, mode, requested_props);
 
-        // resourcetype
+        var rt = new List<XElement>();
+        if (res.IsCollection)
         {
-            var rt = new List<XElement>();
-            if (res.IsCollection) rt.Add(new XElement(Ns + "collection"));
-            if (is_principal) rt.Add(new XElement(Ns + "principal"));
-            if (is_calendar || (res.IsCollection && !is_root && !is_principal))
-                rt.Add(new XElement(_c + "calendar"));
-            AddProp(props, Ns + "resourcetype", rt.ToArray(), mode, requested_props);
+            rt.Add(new XElement(Ns + "collection"));
         }
+
+        if (is_principal)
+        {
+            rt.Add(new XElement(Ns + "principal"));
+        }
+
+        if (is_calendar || (res.IsCollection && !is_root && !is_principal))
+        {
+            rt.Add(new XElement(_c + "calendar"));
+        }
+
+        AddProp(props, Ns + "resourcetype", rt.ToArray(), mode, requested_props);
 
         // getetag
         AddProp(props, Ns + "getetag", res.ETag, mode, requested_props);
@@ -231,64 +308,74 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         // getcontentlength
         if (!res.IsCollection)
+        {
             AddProp(props, Ns + "getcontentlength", res.ContentLength.ToString(), mode, requested_props);
+        }
 
         // getcontenttype — Radicale 使用 "text/calendar" 不含 charset
         if (!res.IsCollection)
+        {
             AddProp(props, Ns + "getcontenttype", "text/calendar", mode, requested_props);
+        }
 
         // creationdate
         AddProp(props, Ns + "creationdate", res.CreationDate.ToString("O"), mode, requested_props);
 
         // supportedlock
         if (IsRequested("supportedlock", mode, requested_props))
+        {
             props.Add(new XElement(Ns + "supportedlock",
-                LockEntry("exclusive", "write"),
-                LockEntry("shared", "write")));
+                                   LockEntry("exclusive", "write"),
+                                   LockEntry("shared", "write")));
+        }
 
         // lockdiscovery
         if (!string.IsNullOrEmpty(res.LockToken) && IsRequested("lockdiscovery", mode, requested_props))
+        {
             props.Add(new XElement(Ns + "lockdiscovery",
-                new XElement(Ns + "activelock",
-                    new XElement(Ns + "lockscope", new XElement(Ns + "exclusive")),
-                    new XElement(Ns + "locktype", new XElement(Ns + "write")),
-                    new XElement(Ns + "depth", "0"),
-                    new XElement(Ns + "owner", res.LockOwner ?? ""),
-                    new XElement(Ns + "timeout", "Second-3600"),
-                    new XElement(Ns + "locktoken", new XElement(Ns + "href", res.LockToken)))));
+                                   new XElement(Ns + "activelock",
+                                                new XElement(Ns + "lockscope", new XElement(Ns + "exclusive")),
+                                                new XElement(Ns + "locktype", new XElement(Ns + "write")),
+                                                new XElement(Ns + "depth", "0"),
+                                                new XElement(Ns + "owner", res.LockOwner ?? ""),
+                                                new XElement(Ns + "timeout", "Second-3600"),
+                                                new XElement(Ns + "locktoken", new XElement(Ns + "href", res.LockToken)))));
+        }
 
         // owner
         AddProp(props, Ns + "owner",
-            new XElement(Ns + "href", is_principal ? principal_href : root_href),
-            mode, requested_props);
+                new XElement(Ns + "href", is_principal ? principal_href : root_href),
+                mode, requested_props);
 
         // current-user-privilege-set
         if (IsRequested("current-user-privilege-set", mode, requested_props))
+        {
             props.Add(new XElement(Ns + "current-user-privilege-set",
-                new XElement(Ns + "privilege", new XElement(Ns + "all"))));
+                                   new XElement(Ns + "privilege", new XElement(Ns + "all"))));
+        }
 
         // current-user-principal — Radicale: 根和 principal 都返回
         if (is_root || is_principal)
         {
             AddProp(props, Ns + "current-user-principal",
-                new XElement(Ns + "href", principal_href), mode, requested_props);
+                    new XElement(Ns + "href", principal_href), mode, requested_props);
         }
 
         // ----- principal 属性 -----
         if (is_principal)
         {
             AddProp(props, _c + "calendar-home-set",
-                new XElement(Ns + "href", principal_href), mode, requested_props);
+                    new XElement(Ns + "href", principal_href), mode, requested_props);
 
             AddProp(props, Ns + "principal-collection-set",
-                new XElement(Ns + "href", root_href), mode, requested_props);
+                    new XElement(Ns + "href", root_href), mode, requested_props);
 
             // schedule-inbox/outbox URL（iPhone Calendar.app 需要）
             AddProp(props, _c + "schedule-inbox-URL",
-                new XElement(Ns + "href", principal_href), mode, requested_props);
+                    new XElement(Ns + "href", principal_href), mode, requested_props);
 
             AddProp(props, _c + "schedule-outbox-URL",
-                new XElement(Ns + "href", principal_href), mode, requested_props);
+                    new XElement(Ns + "href", principal_href), mode, requested_props);
         }
 
         // ----- calendar 属性 -----
@@ -308,43 +395,52 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
             // supported-calendar-component-set（VEVENT + VTODO + VJOURNAL）
             if (IsRequested("supported-calendar-component-set", mode, requested_props))
+            {
                 props.Add(new XElement(_c + "supported-calendar-component-set",
-                    new XElement(_c + "comp", new XAttribute("name", "VEVENT")),
-                    new XElement(_c + "comp", new XAttribute("name", "VTODO")),
-                    new XElement(_c + "comp", new XAttribute("name", "VJOURNAL"))));
+                                       new XElement(_c + "comp", new XAttribute("name", "VEVENT")),
+                                       new XElement(_c + "comp", new XAttribute("name", "VTODO")),
+                                       new XElement(_c + "comp", new XAttribute("name", "VJOURNAL"))));
+            }
 
             // max-resource-size
             AddProp(props, _c + "max-resource-size", "2147483647", mode, requested_props);
 
             // supported-report-set
             if (IsRequested("supported-report-set", mode, requested_props))
+            {
                 props.Add(new XElement(Ns + "supported-report-set",
-                    SupportedReport(Ns + "sync-collection"),
-                    SupportedReport(_c + "calendar-multiget"),
-                    SupportedReport(_c + "calendar-query")));
+                                       SupportedReport(Ns + "sync-collection"),
+                                       SupportedReport(_c + "calendar-multiget"),
+                                       SupportedReport(_c + "calendar-query")));
+            }
         }
 
         // Dead properties
-        var local_key = res.Path.Replace("/", "\\").TrimEnd('\\');
+        var local_key = path_trimmed.Replace("/", "\\").TrimEnd('\\');
         if (DeadProperties.TryGetValue(local_key, out var dead))
+        {
             foreach (var kv in dead)
+            {
                 if (IsRequested(kv.Key, mode, requested_props))
+                {
                     props.Add(new XElement(XNamespace.None + kv.Key, kv.Value));
+                }
+            }
+        }
 
         return props;
     }
 
-    // ========================================================================
-    // REPORT — 参照 Radicale app/report.py
-    // ========================================================================
-
     protected override async Task HandleReport(HttpContext context, string base_dir)
     {
-        var dir_path = GetLocalPath(base_dir, context.Request.Path);
-        
+        var request_href = DecodeHrefPath(context.Request.Path.Value ?? string.Empty);
+        var dir_path = GetLocalPath(base_dir, request_href);
+
         if (File.Exists(dir_path))
+        {
             dir_path = Path.GetDirectoryName(dir_path) ?? dir_path;
-        
+        }
+
         if (!Directory.Exists(dir_path))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -354,12 +450,12 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         var (report_type, report_doc) = await ParseReportBody(context);
 
-        XDocument response = report_type switch
+        var response = report_type switch
         {
             "sync-collection" => DoSyncCollection(report_doc, dir_path, base_dir),
             "calendar-multiget" => DoCalendarMultiGet(report_doc, dir_path, base_dir),
             "calendar-query" => DoCalendarQuery(report_doc, dir_path, base_dir),
-            _ => DoSyncCollection(null, dir_path, base_dir),
+            _ => DoSyncCollection(null, dir_path, base_dir)
         };
 
         context.Response.ContentType = "application/xml; charset=utf-8";
@@ -367,7 +463,13 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         await context.Response.WriteAsync(XmlToString(response));
     }
 
-    /// <summary>sync-collection REPORT</summary>
+    /// <summary>
+    /// sync-collection REPORT
+    /// </summary>
+    /// <param name="report_doc"></param>
+    /// <param name="dir_path"></param>
+    /// <param name="base_dir"></param>
+    /// <returns></returns>
     private XDocument DoSyncCollection(XDocument? report_doc, string dir_path, string base_dir)
     {
         var multistatus = NewMultiStatus();
@@ -375,7 +477,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
         var client_token = report_doc?.Root?.Element(Ns + "sync-token")?.Value ?? "";
         if (!string.IsNullOrEmpty(client_token)
-            && string.Equals(client_token.Trim(), current_token, StringComparison.Ordinal))
+         && string.Equals(client_token.Trim(), current_token, StringComparison.Ordinal))
         {
             multistatus.Add(new XElement(Ns + "sync-token", current_token));
             return new XDocument(new XDeclaration("1.0", "utf-8", null), multistatus);
@@ -386,8 +488,8 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         foreach (var file in Directory.GetFiles(dir_path, "*.ics", SearchOption.TopDirectoryOnly))
         {
             var info = new FileInfo(file);
-            var rel_path = file.Replace(base_dir, "").Replace("\\", "/");
-            multistatus.Add(BuildCalendarDataResponse(rel_path, file, info));
+            var href = LocalPathToHref(base_dir, file);
+            multistatus.Add(BuildCalendarDataResponse(href, file, info));
         }
 
         return new XDocument(new XDeclaration("1.0", "utf-8", null), multistatus);
@@ -398,12 +500,17 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     {
         var multistatus = NewMultiStatus();
         var hrefs = report_doc?.Descendants(Ns + "href")
-            .Select(x => x.Value.TrimEnd('/')).ToList() ?? [];
+                              .Select(x => DecodeHrefPath(x.Value.TrimEnd('/')))
+                              .ToList() ?? [];
 
         foreach (var href in hrefs)
         {
             var file_path = GetLocalPath(base_dir, href);
-            if (!File.Exists(file_path)) continue;
+            if (!File.Exists(file_path))
+            {
+                continue;
+            }
+
             var info = new FileInfo(file_path);
             multistatus.Add(BuildCalendarDataResponse(href, file_path, info));
         }
@@ -416,17 +523,19 @@ public class CalDavHostMiddleware : DavMiddlewareBase
     {
         var multistatus = NewMultiStatus();
 
-        // 解析 comp-filter（VEVENT, VTODO, VJOURNAL）
         var comp_filters = new List<string>();
-        DateTime? time_start = null, time_end = null;
+        DateTime? time_start = null;
+        DateTime? time_end = null;
 
         if (report_doc != null)
         {
             foreach (var cf in report_doc.Descendants(_c + "comp-filter"))
             {
                 var cn = cf.Attribute("name")?.Value;
-                if (cn != null && !comp_filters.Contains(cn))
+                if (cn != null && !comp_filters.Contains(cn, StringComparer.OrdinalIgnoreCase))
+                {
                     comp_filters.Add(cn);
+                }
             }
 
             var tr = report_doc.Descendants(_c + "time-range").FirstOrDefault();
@@ -437,27 +546,26 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             }
         }
 
-        // 默认匹配所有组件类型
         if (comp_filters.Count == 0)
+        {
             comp_filters.AddRange(["VEVENT", "VTODO", "VJOURNAL"]);
+        }
 
         foreach (var file in Directory.GetFiles(dir_path, "*.ics", SearchOption.TopDirectoryOnly))
         {
             if (time_start.HasValue
-                && !HasComponentInRange(file, comp_filters, time_start.Value, time_end ?? DateTime.MaxValue))
+             && !HasComponentInRange(file, comp_filters, time_start.Value, time_end ?? DateTime.MaxValue))
+            {
                 continue;
+            }
 
             var info = new FileInfo(file);
-            var rel_path = file.Replace(base_dir, "").Replace("\\", "/");
-            multistatus.Add(BuildCalendarDataResponse(rel_path, file, info));
+            var href = LocalPathToHref(base_dir, file);
+            multistatus.Add(BuildCalendarDataResponse(href, file, info));
         }
 
         return new XDocument(new XDeclaration("1.0", "utf-8", null), multistatus);
     }
-
-    // ========================================================================
-    // XML 构建辅助
-    // ========================================================================
 
     private XElement BuildCalendarDataResponse(string href, string file_path, FileInfo info)
     {
@@ -465,7 +573,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
         var props = new List<object>
         {
             new XElement(Ns + "getetag", etag),
-            new XElement(Ns + "getcontenttype", "text/calendar"),
+            new XElement(Ns + "getcontenttype", "text/calendar")
         };
 
         try
@@ -473,60 +581,67 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             var content = File.ReadAllText(file_path);
             props.Add(new XElement(_c + "calendar-data", content));
         }
-        catch { }
+        catch
+        {
+            // 默认行为
+        }
 
         return new XElement(Ns + "response",
-            new XElement(Ns + "href", href),
-            new XElement(Ns + "propstat",
-                new XElement(Ns + "prop", props),
-                new XElement(Ns + "status", "HTTP/1.1 200 OK")));
+                            new XElement(Ns + "href", EncodeHref(href)),
+                            new XElement(Ns + "propstat",
+                                         new XElement(Ns + "prop", props),
+                                         new XElement(Ns + "status", "HTTP/1.1 200 OK")));
     }
 
     private XElement BuildPropNameElement()
     {
         return new XElement(Ns + "prop",
-            new XElement(Ns + "displayname"),
-            new XElement(Ns + "resourcetype"),
-            new XElement(Ns + "getlastmodified"),
-            new XElement(Ns + "getcontentlength"),
-            new XElement(Ns + "getetag"),
-            new XElement(Ns + "getcontenttype"),
-            new XElement(Ns + "creationdate"),
-            new XElement(Ns + "supportedlock"),
-            new XElement(Ns + "lockdiscovery"),
-            new XElement(Ns + "current-user-privilege-set"),
-            new XElement(Ns + "owner"),
-            new XElement(Ns + "current-user-principal"),
-            new XElement(Ns + "principal-collection-set"),
-            new XElement(Ns + "supported-report-set"),
-            new XElement(Ns + "sync-token"),
-            new XElement(_cs + "getctag"),
-            new XElement(_c + "calendar-description"),
-            new XElement(_c + "calendar-timezone"),
-            new XElement(_c + "supported-calendar-component-set"),
-            new XElement(_c + "calendar-home-set"),
-            new XElement(_c + "calendar-data"),
-            new XElement(_c + "max-resource-size"),
-            new XElement(_c + "schedule-inbox-URL"),
-            new XElement(_c + "schedule-outbox-URL"));
+                            new XElement(Ns + "displayname"),
+                            new XElement(Ns + "resourcetype"),
+                            new XElement(Ns + "getlastmodified"),
+                            new XElement(Ns + "getcontentlength"),
+                            new XElement(Ns + "getetag"),
+                            new XElement(Ns + "getcontenttype"),
+                            new XElement(Ns + "creationdate"),
+                            new XElement(Ns + "supportedlock"),
+                            new XElement(Ns + "lockdiscovery"),
+                            new XElement(Ns + "current-user-privilege-set"),
+                            new XElement(Ns + "owner"),
+                            new XElement(Ns + "current-user-principal"),
+                            new XElement(Ns + "principal-collection-set"),
+                            new XElement(Ns + "supported-report-set"),
+                            new XElement(Ns + "sync-token"),
+                            new XElement(_cs + "getctag"),
+                            new XElement(_c + "calendar-description"),
+                            new XElement(_c + "calendar-timezone"),
+                            new XElement(_c + "supported-calendar-component-set"),
+                            new XElement(_c + "calendar-home-set"),
+                            new XElement(_c + "calendar-data"),
+                            new XElement(_c + "max-resource-size"),
+                            new XElement(_c + "schedule-inbox-URL"),
+                            new XElement(_c + "schedule-outbox-URL"));
     }
 
     private XElement NewMultiStatus()
     {
         return new XElement(Ns + "multistatus",
-            new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "C", _c.NamespaceName),
-            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
+                            new XAttribute(XNamespace.Xmlns + "D", Ns.NamespaceName),
+                            new XAttribute(XNamespace.Xmlns + "C", _c.NamespaceName),
+                            new XAttribute(XNamespace.Xmlns + "CS", _cs.NamespaceName));
     }
 
-    private static XElement LockEntry(string scope, string type) =>
-        new(Ns + "lockentry",
-            new XElement(Ns + "lockscope", new XElement(Ns + scope)),
-            new XElement(Ns + "locktype", new XElement(Ns + type)));
+    private static XElement LockEntry(string scope, string type)
+    {
+        return new XElement(Ns + "lockentry",
+                            new XElement(Ns + "lockscope", new XElement(Ns + scope)),
+                            new XElement(Ns + "locktype", new XElement(Ns + type)));
+    }
 
-    private static XElement SupportedReport(XName name) =>
-        new(Ns + "supported-report",
-            new XElement(Ns + "report", new XElement(name)));
+    private static XElement SupportedReport(XName name)
+    {
+        return new XElement(Ns + "supported-report",
+                            new XElement(Ns + "report", new XElement(name)));
+    }
 
     // ========================================================================
     // REPORT body 解析
@@ -540,19 +655,29 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
             var xml = await reader.ReadToEndAsync();
             context.Request.Body.Position = 0;
-            if (string.IsNullOrWhiteSpace(xml)) return (null, null);
+            if (string.IsNullOrWhiteSpace(xml))
+            {
+                return (null, null);
+            }
+
             var doc = XDocument.Parse(xml);
             return (doc.Root?.Name.LocalName, doc);
         }
-        catch { return (null, null); }
+        catch
+        {
+            return (null, null);
+        }
     }
 
     // ========================================================================
     // iCalendar 时间范围匹配（参照 Radicale storage 层的 item 过滤）
     // ========================================================================
 
-    private static bool HasComponentInRange(string ics_path, List<string> comp_filters,
-        DateTime range_start, DateTime range_end)
+    private static bool HasComponentInRange(string ics_path,
+                                            List<string> comp_filters,
+                                            DateTime range_start,
+                                            DateTime range_end
+    )
     {
         try
         {
@@ -582,6 +707,7 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                         dt_start = null;
                         dt_end = null;
                     }
+
                     continue;
                 }
 
@@ -600,70 +726,98 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                         {
                             var s = ParseICalDate(dt_start);
                             var e = dt_end != null ? ParseICalDate(dt_end) : s;
-                            if (s < range_end && e > range_start) return true;
+                            if (s < range_end && e > range_start)
+                            {
+                                return true;
+                            }
                         }
+
                         current_comp = null;
                     }
+
                     continue;
                 }
 
-                if (current_comp == null || in_alarm) continue;
+                if (current_comp == null || in_alarm)
+                {
+                    continue;
+                }
 
                 var colon = line.IndexOf(':');
-                if (colon < 0) continue;
+                if (colon < 0)
+                {
+                    continue;
+                }
 
                 var prop_name = line[..colon];
                 // 去掉参数（; 之前的部分）
                 var semi = prop_name.IndexOf(';');
-                if (semi >= 0) prop_name = prop_name[..semi];
+                if (semi >= 0)
+                {
+                    prop_name = prop_name[..semi];
+                }
 
                 var value = line[(colon + 1)..].Trim();
 
                 if (prop_name.Equals("DTSTART", StringComparison.OrdinalIgnoreCase))
+                {
                     dt_start = value;
+                }
                 else if (prop_name.Equals("DTEND", StringComparison.OrdinalIgnoreCase))
+                {
                     dt_end = value;
+                }
                 else if (prop_name.Equals("DUE", StringComparison.OrdinalIgnoreCase))
+                {
                     dt_end = value; // VTODO uses DUE
+                }
             }
         }
-        catch { return true; } // 解析失败时保守返回 true
+        catch
+        {
+            return true;
+        } // 解析失败时保守返回 true
 
         return false;
     }
 
     private static DateTime ParseICalDate(string? ical_date)
     {
-        if (string.IsNullOrWhiteSpace(ical_date)) return DateTime.MinValue;
+        if (string.IsNullOrWhiteSpace(ical_date))
+        {
+            return DateTime.MinValue;
+        }
+
         var v = ical_date.Trim();
 
         if (DateTime.TryParseExact(v, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal, out var d)
-            || DateTime.TryParseExact(v, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeLocal, out d)
-            || DateTime.TryParseExact(v, "yyyyMMdd", CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeLocal, out d)
-            || DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out d))
+                                   DateTimeStyles.AssumeUniversal, out var d)
+         || DateTime.TryParseExact(v, "yyyyMMdd'T'HHmmss", CultureInfo.InvariantCulture,
+                                   DateTimeStyles.AssumeLocal, out d)
+         || DateTime.TryParseExact(v, "yyyyMMdd", CultureInfo.InvariantCulture,
+                                   DateTimeStyles.AssumeLocal, out d)
+         || DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out d))
+        {
             return d;
+        }
 
         return DateTime.MinValue;
     }
 
-    // ========================================================================
-    // Token / Hash 计算
-    // ========================================================================
-
     private static string ComputeSyncToken(string path_trimmed)
     {
-        return "data:,sync-" + ComputeContentHash(path_trimmed);
+        return SyncTokenPrefix + ComputeContentHash(path_trimmed);
     }
 
     private static string ComputeContentHash(string path_trimmed)
     {
         try
         {
+            path_trimmed = DecodeHrefPath(path_trimmed);
+
             var base_dir = Environment.GetEnvironmentVariable("DATA_DIR")
-                          ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
+                        ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
+
             string full_path;
             if (path_trimmed.StartsWith('/') && !path_trimmed.StartsWith(base_dir))
             {
@@ -675,16 +829,20 @@ public class CalDavHostMiddleware : DavMiddlewareBase
                 full_path = path_trimmed;
             }
 
-            if (!Directory.Exists(full_path)) return "0000000000000000";
+            if (!Directory.Exists(full_path))
+            {
+                return "0000000000000000";
+            }
 
             var dir_info = new DirectoryInfo(full_path);
             var sb = new StringBuilder();
+
             sb.Append(full_path.ToLowerInvariant());
             sb.Append('|');
             sb.Append(dir_info.LastWriteTimeUtc.Ticks);
 
             foreach (var f in dir_info.GetFiles("*.ics", SearchOption.TopDirectoryOnly)
-                         .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                                      .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
             {
                 sb.Append('|');
                 sb.Append(f.Name);
@@ -696,7 +854,10 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16];
         }
-        catch { return "0000000000000000"; }
+        catch
+        {
+            return "0000000000000000";
+        }
     }
 
     private static bool HasUserDirs(string local_path)
@@ -706,7 +867,10 @@ public class CalDavHostMiddleware : DavMiddlewareBase
             return Directory.Exists(local_path)
                 && Directory.GetDirectories(local_path).Length > 0;
         }
-        catch { return false; }
+        catch
+        {
+            return false;
+        }
     }
 
     // ========================================================================
@@ -715,18 +879,39 @@ public class CalDavHostMiddleware : DavMiddlewareBase
 
     private static bool IsRequested(string name, string? mode, HashSet<string>? requested)
     {
-        if (string.IsNullOrEmpty(mode) || mode == "allprop") return true;
+        if (string.IsNullOrEmpty(mode) || mode == "allprop")
+        {
+            return true;
+        }
+
         return requested?.Contains(name) == true;
     }
 
-    private static void AddProp(List<object> list, XName name, object? value,
-        string? mode, HashSet<string>? requested, bool allow_empty = false)
+    private static void AddProp(List<object> list,
+                                XName name,
+                                object? value,
+                                string? mode,
+                                HashSet<string>? requested,
+                                bool allow_empty = false
+    )
     {
-        if (!IsRequested(name.LocalName, mode, requested)) return;
-        if (value == null && !allow_empty) return;
+        if (!IsRequested(name.LocalName, mode, requested))
+        {
+            return;
+        }
+
+        if (value == null && !allow_empty)
+        {
+            return;
+        }
+
         if (value is object[] arr)
+        {
             list.Add(new XElement(name, arr));
+        }
         else
+        {
             list.Add(value == null ? new XElement(name) : new XElement(name, value));
+        }
     }
 }

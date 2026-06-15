@@ -13,7 +13,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 {
     private static readonly XNamespace _cr = "urn:ietf:params:xml:ns:carddav";
     private static readonly XNamespace _cs = "http://calendarserver.org/ns/";
-
+    private const string SyncTokenPrefix = "data:,x-webdav-carddav-sync-";
     protected override string DavPath => "/carddav";
     protected override string LogLabel => "CardDAV";
     protected override string DefaultContentType => "text/vcard; charset=utf-8";
@@ -680,7 +680,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 
     private static string ComputeSyncToken(string path_trimmed)
     {
-        return "data:,sync-" + ComputeContentHash(path_trimmed);
+        return SyncTokenPrefix + ComputeContentHash(path_trimmed);
     }
 
     private static string ComputeContentHash(string path_trimmed)
