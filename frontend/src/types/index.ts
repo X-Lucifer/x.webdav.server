@@ -56,6 +56,26 @@ export interface MoveFileForm {
   destPath: string
 }
 
+export interface UserTenantRootImpactVo {
+  type: string
+  path: string
+  exists: boolean
+  isEmpty: boolean
+  directoryCount: number
+  fileCount: number
+  totalBytes: number
+}
+
+export interface UserDeleteImpactVo {
+  userId: string
+  userName: string
+  hasData: boolean
+  totalDirectories: number
+  totalFiles: number
+  totalBytes: number
+  roots: UserTenantRootImpactVo[]
+}
+
 export interface FileListVo {
   entries: FileEntryVo[]
   total: number

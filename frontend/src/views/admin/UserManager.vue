@@ -27,12 +27,47 @@
       </n-form>
     </n-modal>
 
-    <n-modal v-model:show="showDeleteUser" preset="dialog" title="删除" type="error" style="width: 420px;" :mask-closable="false">
-      <p style="word-break: break-all; margin: 4px 0;">确认删除数据 <strong>{{ deleteUserTarget?.userName }}</strong>？此操作不可撤销。</p>
+    <n-modal
+        v-model:show="showDeleteUser"
+        preset="dialog"
+        :title="deleteForce ? '危险操作' : '删除用户'"
+        type="error"
+        style="width: 520px;"
+        :mask-closable="false"
+    >
+      <div style="word-break: break-all;">
+        <p style="margin: 4px 0;">
+          确认删除用户 <strong>{{ deleteUserTarget?.userName }}</strong>？
+        </p>
+
+        <template v-if="deleteImpact?.hasData">
+          <p style="margin: 8px 0; color: #d03050; font-weight: 600;">
+            该用户存在租户数据。删除后会同时删除 webdav、carddav、caldav 下该用户的所有数据，且不可恢复。
+          </p>
+
+          <div style="margin-top: 8px; white-space: pre-line;">
+            <div
+                v-for="item in deleteImpact.roots.filter(x => x.exists && !x.isEmpty)"
+                :key="item.type"
+            >
+              {{ item.type }}：{{ item.directoryCount }} 个目录，{{ item.fileCount }} 个文件，{{ formatBytes(item.totalBytes) }}
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <p style="margin: 8px 0;">
+            该用户当前没有文件数据。
+          </p>
+        </template>
+      </div>
+
       <template #action>
         <n-space justify="end">
           <n-button @click="showDeleteUser = false" autofocus>取消</n-button>
-          <n-button type="error" @click="confirmDeleteUser">删除</n-button>
+          <n-button type="error" @click="confirmDeleteUser">
+            {{ deleteForce ? '确认删除用户及全部数据' : '删除' }}
+          </n-button>
         </n-space>
       </template>
     </n-modal>
@@ -44,8 +79,8 @@ import { ref, onMounted, h } from 'vue'
 import { useMessage, NButton, NIcon, NSpace, type DataTableColumns } from 'naive-ui'
 import { AddOutline, TrashOutline, KeyOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
+import type { UserVo, UserDeleteImpactVo } from '@/types'
 import { apiGet, apiPost, apiPut, apiDelete } from '@/api'
-import type { UserVo } from '@/types'
 
 const message = useMessage()
 const auth = useAuthStore()
@@ -55,6 +90,8 @@ const showCreate = ref(false)
 const showReset = ref(false)
 const showDeleteUser = ref(false)
 const deleteUserTarget = ref<UserVo | null>(null)
+const deleteImpact = ref<UserDeleteImpactVo | null>(null)
+const deleteForce = ref(false)
 const resetTarget = ref<UserVo | null>(null)
 const resetFormRef = ref<any>(null)
 const resetForm = ref({ password: '', confirmPassword: '' })
@@ -103,7 +140,7 @@ const columns: DataTableColumns<UserVo> = [
           quaternary: true,
           type: 'error',
           title: '删除',
-          onClick: () => { deleteUserTarget.value = row; showDeleteUser.value = true }
+          onClick: () => handleDeleteUser(row)
         }, {icon: () => h(NIcon, null, () => h(TrashOutline))}))
       }
 
@@ -111,6 +148,29 @@ const columns: DataTableColumns<UserVo> = [
     }
   }
 ]
+
+async function handleDeleteUser(row: UserVo) {
+  if (row.userName === auth.username || row.id === auth.userId) {
+    message.warning('不能删除当前正在登录的用户')
+    return
+  }
+
+  try {
+    const res = await apiGet<UserDeleteImpactVo>(`/api/manage/users/${row.id}/delete-impact`)
+
+    if (res.code !== 1) {
+      message.error(res.message || '检查用户数据失败')
+      return
+    }
+
+    deleteUserTarget.value = row
+    deleteImpact.value = res.data
+    deleteForce.value = !!res.data?.hasData
+    showDeleteUser.value = true
+  } catch {
+    message.error('检查用户数据失败')
+  }
+}
 
 async function fetchUsers() {
   loading.value = true
@@ -139,15 +199,42 @@ async function doCreate() {
 
 async function confirmDeleteUser() {
   if (!deleteUserTarget.value) return
+
   const row = deleteUserTarget.value
+  const force = deleteForce.value
+
   showDeleteUser.value = false
-  const res = await apiDelete('/api/manage/users/' + row.id)
-  if (res.code === 1) {
-    message.success('已删除');
-    await fetchUsers()
-  } else {
-    message.error(res.message || '删除失败')
+
+  try {
+    const res = await apiDelete<boolean>('/api/manage/users/' + row.id, { force })
+
+    if (res.code === 1) {
+      message.success('已删除')
+      deleteUserTarget.value = null
+      deleteImpact.value = null
+      deleteForce.value = false
+      await fetchUsers()
+    } else {
+      message.error(res.message || '删除失败')
+    }
+  } catch {
+    message.error('删除失败')
   }
+}
+
+function formatBytes(value: number) {
+  if (!value || value <= 0) return '0 B'
+
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let size = value
+  let index = 0
+
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024
+    index++
+  }
+
+  return `${size.toFixed(index === 0 ? 0 : 2)} ${units[index]}`
 }
 
 async function doResetPassword() {

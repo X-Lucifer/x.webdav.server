@@ -118,4 +118,7 @@ public class ApiResult<T> : ApiResult
 [JsonSerializable(typeof(FileContentVo))]
 [JsonSerializable(typeof(MoveFileQo))]
 [JsonSerializable(typeof(BatchDeleteQo))]
+[JsonSerializable(typeof(ApiResult<UserDeleteImpactVo>))]
+[JsonSerializable(typeof(UserDeleteImpactVo))]
+[JsonSerializable(typeof(UserTenantRootImpactVo))]
 public partial class AppJsonSerializerContext : JsonSerializerContext;

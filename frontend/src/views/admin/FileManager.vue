@@ -94,12 +94,14 @@ import { ref, computed, watch, h, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage, NButton, NIcon, NPopover, NSpace, type DataTableColumns } from 'naive-ui'
 import { CreateOutline, TrashOutline, EyeOutline, CloudUploadOutline, AddOutline, InformationCircleOutline, CopyOutline } from '@vicons/ionicons5'
+import { useAuthStore } from '@/stores/auth'
 import { apiGet, apiDelete, apiPost, apiPut, apiUpload } from '@/api'
 import http from '../../api'
 import type { FileEntryVo, FileContentVo, FileListVo } from '@/types'
 
 const route = useRoute()
 const message = useMessage()
+const auth = useAuthStore()
 
 const fileType = computed(() => (route.params.type as string) || 'webdav')
 const currentPath = ref('')
@@ -150,9 +152,28 @@ const editorRows = computed(() => isMobile.value ? 12 : 20)
 const imageExts = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.ico'])
 const textExts = new Set(['.txt', '.log', '.json', '.conf', '.xml', '.yml', '.yaml', '.ini', '.cfg', '.md', '.properties', '.toml', '.env'])
 const isWebdav = computed(() => fileType.value === 'webdav')
-const rootUrl = computed(() => window.location.origin + '/' + fileType.value)
+const rootUrl = computed(() => buildProtocolUrl('', true))
 const protoLabels: Record<string, string> = { webdav: 'WebDAV地址', caldav: 'CalDAV地址', carddav: 'CardDAV地址' }
 const protoLabel = computed(() => protoLabels[fileType.value] || 'WebDAV地址')
+
+function buildProtocolUrl(path = '', trailingSlash = false) {
+  const username = auth.username.trim()
+  const segments = [fileType.value]
+
+  if (username) {
+    segments.push(username)
+  }
+
+  segments.push(...path.split('/').filter(Boolean))
+
+  const url = window.location.origin + '/' + segments.map(encodeURIComponent).join('/')
+  return trailingSlash ? url + '/' : url
+}
+
+function joinRelativePath(base: string, name: string) {
+  return [base, name].filter(Boolean).join('/').replace(/\/+/g, '/')
+}
+
 function ext(name: string) {
   const idx = name.lastIndexOf('.')
   return idx >= 0 ? name.substring(idx).toLowerCase() : ''
@@ -358,8 +379,10 @@ function copyFileName(name: string) {
   navigator.clipboard.writeText(name).then(() => message.success('已复制文件名')).catch(() => message.error('复制失败'))
 }
 function copyFullPath(row: FileEntryVo) {
-  const fullPath = currentPath.value + '/' + row.name
-  navigator.clipboard.writeText(rootUrl.value + fullPath).then(() => message.success('已复制完整路径')).catch(() => message.error('复制失败'))
+  const fullPath = joinRelativePath(currentPath.value, row.name)
+  navigator.clipboard.writeText(buildProtocolUrl(fullPath))
+      .then(() => message.success('已复制完整路径'))
+      .catch(() => message.error('复制失败'))
 }
 function formatSize(bytes: number): string {
   if (!bytes) return '0 B'; const units = ['B', 'KB', 'MB', 'GB']; let i = 0, size = bytes
