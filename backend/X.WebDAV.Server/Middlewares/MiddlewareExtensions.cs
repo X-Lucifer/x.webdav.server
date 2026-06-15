@@ -6,6 +6,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace X.WebDAV.Server.Middlewares;
 
@@ -35,16 +36,18 @@ public static class MiddlewareExtensions
 
     #endregion
     
-    #region WebDAV
+    #region DAV
 
     /// <summary>
     /// 添加WebDAV
     /// </summary>
     /// <param name="services"></param>
     /// <returns></returns>
-    public static IServiceCollection AddWebDav(this IServiceCollection services)
+    public static IServiceCollection AddDavService(this IServiceCollection services)
     {
-        services.AddSingleton<WebDavHostMiddleware>();
+        services.TryAddSingleton<WebDavHostMiddleware>();
+        services.TryAddSingleton<CardDavHostMiddleware>();
+        services.TryAddSingleton<CalDavHostMiddleware>();
         return services;
     }
 
@@ -53,9 +56,11 @@ public static class MiddlewareExtensions
     /// </summary>
     /// <param name="app"></param>
     /// <returns></returns>
-    public static IApplicationBuilder UseWebDav(this IApplicationBuilder app)
+    public static IApplicationBuilder UseDavService(this IApplicationBuilder app)
     {
         app.UseMiddleware<WebDavHostMiddleware>();
+        app.UseMiddleware<CardDavHostMiddleware>();
+        app.UseMiddleware<CalDavHostMiddleware>();
         return app;
     }
 
@@ -80,38 +85,6 @@ public static class MiddlewareExtensions
     public static IApplicationBuilder UseBasicAuth(this IApplicationBuilder app)
     {
         app.UseMiddleware<BasicAuthenticationMiddleware>();
-        return app;
-    }
-
-    #endregion
-
-    #region CalDAV
-
-    public static IServiceCollection AddCalDav(this IServiceCollection services)
-    {
-        services.AddSingleton<CalDavHostMiddleware>();
-        return services;
-    }
-
-    public static IApplicationBuilder UseCalDav(this IApplicationBuilder app)
-    {
-        app.UseMiddleware<CalDavHostMiddleware>();
-        return app;
-    }
-
-    #endregion
-
-    #region CardDAV
-
-    public static IServiceCollection AddCardDav(this IServiceCollection services)
-    {
-        services.AddSingleton<CardDavHostMiddleware>();
-        return services;
-    }
-
-    public static IApplicationBuilder UseCardDav(this IApplicationBuilder app)
-    {
-        app.UseMiddleware<CardDavHostMiddleware>();
         return app;
     }
 

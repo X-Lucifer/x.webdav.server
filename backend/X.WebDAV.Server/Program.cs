@@ -106,7 +106,7 @@ public class Program
             {
                 x.SerializerOptions.TypeInfoResolver = AppJsonSerializerContext.Default;
             });
-            builder.Services.AddBasicAuth(sqlite_config).AddWebDav().AddCalDav().AddCardDav();
+            builder.Services.AddBasicAuth(sqlite_config).AddDavService();
             builder.WebHost.UseKestrel(x =>
             {
                 x.AllowAlternateSchemes = true;
@@ -126,7 +126,7 @@ public class Program
             app.UseApiEndpoint();
             app.UseManageEndpoint();
 
-            app.UseBasicAuth().UseWebDav().UseCalDav().UseCardDav();
+            app.UseBasicAuth().UseDavService();
             app.UseStaticFiles(new StaticFileOptions
             {
                 ContentTypeProvider = new FileExtensionContentTypeProvider()

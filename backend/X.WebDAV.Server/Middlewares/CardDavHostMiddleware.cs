@@ -7,18 +7,7 @@ using System.Xml.Linq;
 namespace X.WebDAV.Server.Middlewares;
 
 /// <summary>
-/// CardDAV 协议中间件，严格参照 Radicale（https://github.com/Kozea/Radicale）实现。
-///
-/// Radicale 的 URL 层级（映射到本项目）：
-///   /carddav/                     → 根集合，返回 current-user-principal 指向用户主体
-///   /carddav/{user}/              → 用户主体（principal），addressbook-home-set 指向自身
-///   /carddav/{user}/{addressbook}/ → 地址簿集合（addressbook），包含 .vcf 文件
-///
-/// 关键协议行为：
-///   - 目录自动创建（参照 Radicale 按需创建文件系统路径）
-///   - sync-token 基于目录内容动态计算
-///   - getctag 基于目录内容
-///   - 所有 REPORT 均使用 SearchOption.TopDirectoryOnly
+/// CardDAV 协议中间件
 /// </summary>
 public class CardDavHostMiddleware : DavMiddlewareBase
 {
