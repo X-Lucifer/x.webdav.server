@@ -124,7 +124,7 @@ async function handleLogin() {
 <style scoped>
 .login-page {
   min-height: 100vh; min-height: 100dvh;
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 40%, #334155 100%);
+  background: linear-gradient(135deg, #14161c 0%, #1e2129 40%, #2c3039 100%);
   display: flex; align-items: center; justify-content: center;
   padding: 24px 24px 66px 24px; position: relative; overflow: hidden;
 }
@@ -141,9 +141,9 @@ async function handleLogin() {
 .shape-3 { --tx: 30px; --ty: -50px; --s: 1.2; --dur: 7s; width: 300px; height: 300px; background: #14b8a6; top: 35%; left: 25%; }
 .shape-5 { --tx: 40px; --ty: 30px; --s: 1.12; --dur: 6s; width: 250px; height: 250px; background: #34d399; top: 5%; left: 45%; }
 .shape-6 { --tx: -50px; --ty: -30px; --s: 1.16; --dur: 7s; width: 280px; height: 280px; background: #10b981; bottom: 5%; right: 25%; }
-.shape-7 { --tx: -30px; --ty: 50px; --s: 1.14; --dur: 8s; width: 220px; height: 220px; background: #0ea5e9; top: 55%; right: 5%; }
+.shape-7 { --tx: -30px; --ty: 50px; --s: 1.14; --dur: 8s; width: 220px; height: 220px; background: #14b8a6; top: 55%; right: 5%; }
 .shape-8 { --tx: 50px; --ty: 40px; --s: 1.13; --dur: 7s; width: 320px; height: 320px; background: #059669; top: 20%; left: 3%; }
-.shape-9 { --tx: 35px; --ty: -40px; --s: 1.17; --dur: 8s; width: 200px; height: 200px; background: #0ea5e9; top: 70%; right: 30%; }
+.shape-9 { --tx: 35px; --ty: -40px; --s: 1.17; --dur: 8s; width: 200px; height: 200px; background: #14b8a6; top: 70%; right: 30%; }
 .shape-10 { --tx: -45px; --ty: 25px; --s: 1.11; --dur: 6s; width: 180px; height: 180px; background: #f59e0b; bottom: 30%; left: 20%; }
 .shape-11 { --tx: 55px; --ty: -20px; --s: 1.15; --dur: 7s; width: 260px; height: 260px; background: #10b981; top: 10%; right: 12%; }
 .shape-12 { --tx: -35px; --ty: -45px; --s: 1.19; --dur: 9s; width: 240px; height: 240px; background: #34d399; bottom: 15%; left: 55%; }

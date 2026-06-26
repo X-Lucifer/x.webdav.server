@@ -93,7 +93,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, h, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { useMessage, NButton, NIcon, NPopover, NSpace, type DataTableColumns } from 'naive-ui'
+import { useMessage, useThemeVars, NButton, NIcon, NPopover, NSpace, type DataTableColumns } from 'naive-ui'
 import { CreateOutline, TrashOutline, EyeOutline, CloudUploadOutline, AddOutline, InformationCircleOutline, CopyOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 import { apiGet, apiDelete, apiPost, apiPut, apiUpload } from '@/api'
@@ -103,6 +103,8 @@ import type { FileEntryVo, FileContentVo, FileListVo } from '@/types'
 const route = useRoute()
 const message = useMessage()
 const auth = useAuthStore()
+const themeVars = useThemeVars()
+const primaryColor = computed(() => themeVars.value.primaryColor)
 
 const fileType = computed(() => (route.params.type as string) || 'webdav')
 const currentPath = ref('')
@@ -192,7 +194,7 @@ const columns: DataTableColumns<FileEntryVo> = [
   {
     title: '名称', key: 'name', minWidth: 160, ellipsis: true,
     render(row) {
-      return h('span', { title: row.name, style: { cursor: 'pointer', color: row.isDirectory ? '#2080f0' : 'inherit' }, onClick: () => row.isDirectory ? enterItem(row) : copyFileName(row.name) }, truncateMiddle(row.name))
+      return h('span', { title: row.name, style: { cursor: 'pointer', fontSize: '14px', color: row.isDirectory ? themeVars.value.primaryColor : 'inherit' }, onClick: () => row.isDirectory ? enterItem(row) : copyFileName(row.name) }, truncateMiddle(row.name))
     }
   },
   { title: '大小', key: 'size', width: 90, render(row) { return row.isDirectory ? '-' : formatSize(row.size) } },
@@ -395,7 +397,10 @@ function formatSize(bytes: number): string {
 <style scoped>
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .breadcrumb { flex: 1; min-width: 0; overflow: hidden; }
-.breadcrumb :deep(.n-breadcrumb-item) { cursor: pointer; }
+.breadcrumb :deep(.n-breadcrumb-item) { cursor: pointer; transition: all 0.25s ease; }
+.breadcrumb :deep(.n-breadcrumb-item .n-breadcrumb-item__link) { color: v-bind(primaryColor); }
+.breadcrumb :deep(.n-breadcrumb-item__separator) { color: v-bind(primaryColor); opacity: 0.4; }
+.breadcrumb :deep(.n-breadcrumb-item:hover .n-breadcrumb-item__link) { text-shadow: 0 0 10px currentColor; }
 .toolbar-actions { flex-shrink: 0; }
 .table-card { min-height: 400px; }
 .btn-text { display: inline; }

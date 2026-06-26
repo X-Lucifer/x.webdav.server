@@ -7,15 +7,15 @@ const mutedLight: GlobalTheme = {
   ...lightTheme,
   common: {
     ...lightTheme.common,
-    bodyColor: '#f0f2f5',
-    cardColor: '#f6f7f9',
-    baseColor: '#e8eaed',
-    tableColor: '#f6f7f9',
-    tableColorHover: '#eff1f4',
-    tableHeaderColor: '#f0f2f5',
-    inputColor: '#e8eaed',
-    modalColor: '#f6f7f9',
-    popoverColor: '#f6f7f9'
+    bodyColor: '#d4d7dc',
+    cardColor: '#dde0e6',
+    baseColor: '#cfd3d9',
+    tableColor: '#dde0e6',
+    tableColorHover: '#d6dae0',
+    tableHeaderColor: '#d4d7dc',
+    inputColor: '#cfd3d9',
+    modalColor: '#dde0e6',
+    popoverColor: '#dde0e6'
   }
 }
 
