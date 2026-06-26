@@ -1,6 +1,5 @@
 <template>
   <div class="login-page">
-    <!-- animated background elements -->
     <div class="bg-shapes">
       <div class="shape shape-1"></div>
       <div class="shape shape-2"></div>
@@ -16,7 +15,6 @@
     </div>
 
     <div class="login-container">
-      <!-- left brand panel -->
       <div class="brand-panel">
         <div class="brand-content">
           <div class="brand-icon">
@@ -34,7 +32,6 @@
         </div>
       </div>
 
-      <!-- right form panel -->
       <div class="form-panel">
         <div class="form-shape"></div>
         <div class="form-wrapper">
@@ -53,7 +50,7 @@
               </n-input>
             </n-form-item>
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
-              <n-checkbox v-model:checked="rememberPassword">记住密码</n-checkbox>
+              <n-checkbox v-model:checked="rememberPassword">记住账号</n-checkbox>
             </div>
             <n-button type="primary" block :loading="loading" :disabled="!canLogin" class="login-btn" title="登录" @click="handleLogin">
               <span v-if="!loading">登 录</span>
@@ -69,7 +66,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useMessage, NIcon, NCheckbox } from 'naive-ui'
+import { useMessage, NIcon, type FormInst } from 'naive-ui'
 import { PersonOutline, LockClosedOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/stores/auth'
 
@@ -78,7 +75,7 @@ const message = useMessage()
 const auth = useAuthStore()
 
 const loading = ref(false)
-const formRef = ref<any>(null)
+const formRef = ref<FormInst | null>(null)
 const form = reactive({ username: '', password: '' })
 const rememberPassword = ref(false)
 
@@ -87,7 +84,6 @@ if (saved) {
   try {
     const data = JSON.parse(saved)
     form.username = data.username || ''
-    form.password = data.password || ''
     rememberPassword.value = data.remember || false
   } catch {}
 }
@@ -108,7 +104,7 @@ async function handleLogin() {
     const ok = await auth.login(form.username, form.password)
     if (ok) {
       if (rememberPassword.value) {
-        localStorage.setItem('remembered', JSON.stringify({ username: form.username, password: form.password, remember: true }))
+        localStorage.setItem('remembered', JSON.stringify({ username: form.username, remember: true }))
       } else {
         localStorage.removeItem('remembered')
       }
@@ -132,35 +128,30 @@ async function handleLogin() {
   display: flex; align-items: center; justify-content: center;
   padding: 24px 24px 66px 24px; position: relative; overflow: hidden;
 }
-/* animated shapes */
+
 .bg-shapes { position: absolute; inset: 0; pointer-events: none; }
 .shape {
   position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.15;
+  --tx: 0; --ty: 0; --s: 1; --dur: 6s;
+  animation: float var(--dur) ease-in-out infinite;
+  will-change: transform;
 }
-.shape-1 { width: 500px; height: 500px; background: #6366f1; top: -12%; right: -8%; animation: float1 6s ease-in-out infinite; }
-.shape-2 { width: 400px; height: 400px; background: #8b5cf6; bottom: -10%; left: -6%; animation: float2 5s ease-in-out infinite; }
-.shape-3 { width: 300px; height: 300px; background: #06b6d4; top: 35%; left: 25%; animation: float3 7s ease-in-out infinite; }
-.shape-5 { width: 250px; height: 250px; background: #ec4899; top: 5%; left: 45%; animation: float5 6s ease-in-out infinite; }
-.shape-6 { width: 280px; height: 280px; background: #10b981; bottom: 5%; right: 25%; animation: float6 7s ease-in-out infinite; }
-.shape-7 { width: 220px; height: 220px; background: #f472b6; top: 55%; right: 5%; animation: float7 8s ease-in-out infinite; }
-.shape-8 { width: 320px; height: 320px; background: #a78bfa; top: 20%; left: 3%; animation: float8 7s ease-in-out infinite; }
-.shape-9 { width: 200px; height: 200px; background: #38bdf8; top: 70%; right: 30%; animation: float9 8s ease-in-out infinite; }
-.shape-10 { width: 180px; height: 180px; background: #fb923c; bottom: 30%; left: 20%; animation: float10 6s ease-in-out infinite; }
-.shape-11 { width: 260px; height: 260px; background: #a3e635; top: 10%; right: 12%; animation: float11 7s ease-in-out infinite; }
-.shape-12 { width: 240px; height: 240px; background: #c084fc; bottom: 15%; left: 55%; animation: float12 9s ease-in-out infinite; }
-@keyframes float1 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-60px,40px) scale(1.15); } }
-@keyframes float2 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(50px,-30px) scale(1.1); } }
-@keyframes float3 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(30px,-50px) scale(1.2); } }
-@keyframes float5 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(40px,30px) scale(1.12); } }
-@keyframes float6 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-50px,-30px) scale(1.16); } }
-@keyframes float7 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-30px,50px) scale(1.14); } }
-@keyframes float8 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(50px,40px) scale(1.13); } }
-@keyframes float9 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(35px,-40px) scale(1.17); } }
-@keyframes float10 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-45px,25px) scale(1.11); } }
-@keyframes float11 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(55px,-20px) scale(1.15); } }
-@keyframes float12 { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(-35px,-45px) scale(1.19); } }
+.shape-1 { --tx: -60px; --ty: 40px; --s: 1.15; --dur: 6s; width: 500px; height: 500px; background: #6366f1; top: -12%; right: -8%; }
+.shape-2 { --tx: 50px; --ty: -30px; --s: 1.1; --dur: 5s; width: 400px; height: 400px; background: #8b5cf6; bottom: -10%; left: -6%; }
+.shape-3 { --tx: 30px; --ty: -50px; --s: 1.2; --dur: 7s; width: 300px; height: 300px; background: #06b6d4; top: 35%; left: 25%; }
+.shape-5 { --tx: 40px; --ty: 30px; --s: 1.12; --dur: 6s; width: 250px; height: 250px; background: #ec4899; top: 5%; left: 45%; }
+.shape-6 { --tx: -50px; --ty: -30px; --s: 1.16; --dur: 7s; width: 280px; height: 280px; background: #10b981; bottom: 5%; right: 25%; }
+.shape-7 { --tx: -30px; --ty: 50px; --s: 1.14; --dur: 8s; width: 220px; height: 220px; background: #f472b6; top: 55%; right: 5%; }
+.shape-8 { --tx: 50px; --ty: 40px; --s: 1.13; --dur: 7s; width: 320px; height: 320px; background: #a78bfa; top: 20%; left: 3%; }
+.shape-9 { --tx: 35px; --ty: -40px; --s: 1.17; --dur: 8s; width: 200px; height: 200px; background: #38bdf8; top: 70%; right: 30%; }
+.shape-10 { --tx: -45px; --ty: 25px; --s: 1.11; --dur: 6s; width: 180px; height: 180px; background: #fb923c; bottom: 30%; left: 20%; }
+.shape-11 { --tx: 55px; --ty: -20px; --s: 1.15; --dur: 7s; width: 260px; height: 260px; background: #a3e635; top: 10%; right: 12%; }
+.shape-12 { --tx: -35px; --ty: -45px; --s: 1.19; --dur: 9s; width: 240px; height: 240px; background: #c084fc; bottom: 15%; left: 55%; }
+@keyframes float {
+  0%,100% { transform: translate(0,0) scale(1); }
+  50% { transform: translate(var(--tx), var(--ty)) scale(var(--s)); }
+}
 
-/* container */
 .login-container {
   display: flex; width: 100%; max-width: 960px; min-height: 560px;
   border-radius: 24px; overflow: hidden;
@@ -171,7 +162,6 @@ async function handleLogin() {
   z-index: 1;
 }
 
-/* brand panel */
 .brand-panel {
   flex: 1; display: flex; align-items: center; justify-content: center;
   padding: 48px;
@@ -202,7 +192,6 @@ async function handleLogin() {
 .feat-link:hover { color: #6366f1; }
 .feat-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(99,102,241,0.6); flex-shrink: 0; }
 
-/* form panel */
 .form-panel {
   flex: 1; display: flex; align-items: center; justify-content: center;
   padding: 48px; background: rgba(255,255,255,0.02);
@@ -230,7 +219,6 @@ async function handleLogin() {
 .login-btn :deep(.n-button__border) { border: none; }
 .login-btn :deep(.n-button__state-border) { border: none; }
 
-/* responsive */
 @media (max-width: 720px) {
   .login-container { flex-direction: column; max-width: 420px; min-height: auto; }
   .brand-panel { padding: 32px 24px; }

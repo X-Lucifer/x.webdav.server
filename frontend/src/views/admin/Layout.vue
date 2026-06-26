@@ -164,14 +164,13 @@ function handleLogout() {
 }
 .header-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .header-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.menu-btn { display: none; }
+.menu-btn { display: inline-flex; }
 .title { font-size: 16px; font-weight: 600; white-space: nowrap; }
 .user-name { font-size: 15px; font-weight: 600; color: var(--n-text-color-3); white-space: nowrap; }
 .user-btn { display: inline-flex; align-items: center; gap: 2px; }
 .content { padding: 12px 12px 62px 12px; overflow: auto; }
 
 @media (max-width: 767px) {
-  .menu-btn { display: inline-flex; }
   .title { font-size: 14px; }
   .content { padding: 8px 8px 50px 8px; }
 }
