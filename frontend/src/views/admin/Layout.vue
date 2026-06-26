@@ -182,6 +182,7 @@ function handleLogout() {
 .user-btn { display: inline-flex; align-items: center; gap: 2px; }
 .layout :deep(.n-layout) { background: transparent !important; }
 .layout :deep(.n-layout-scroll-container) { background: transparent !important; }
+.layout :deep(.n-layout-content) { background: transparent !important; }
 .layout :deep(.n-layout-sider) { background: var(--n-color) !important; }
 .content { padding: 12px 20px 62px 20px !important; overflow: auto; }
 .content-overlay { position: relative; z-index: 1; padding-left: 8px; }

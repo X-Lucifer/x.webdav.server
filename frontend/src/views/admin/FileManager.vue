@@ -39,7 +39,7 @@
         <n-data-table :columns="columns" :data="entries" :loading="loading" :row-key="rowKey" v-model:checked-row-keys="checkedRowKeys" size="small" :scroll-x="700" />
         <div class="pagination-bar">
           <span class="count-info">{{ entries.length }} / {{ total }}</span>
-          <n-pagination v-model:page="page" v-model:page-size="pagesize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker show-quick-jumper @update:page="onPageChange" @update:page-size="onpagesizeChange" />
+          <n-pagination v-model:page="page" v-model:page-size="pagesize" :item-count="total" :page-sizes="[10, 20, 50, 100]" :show-size-picker="!isMobile" :show-quick-jumper="!isMobile" @update:page="onPageChange" @update:page-size="onpagesizeChange" />
         </div>
       </n-card>
     </n-space>
@@ -91,7 +91,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, h, onUnmounted } from 'vue'
+import { ref, computed, watch, h, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMessage, useThemeVars, NButton, NIcon, NPopover, NSpace, type DataTableColumns } from 'naive-ui'
 import { CreateOutline, TrashOutline, EyeOutline, CloudUploadOutline, AddOutline, InformationCircleOutline, CopyOutline } from '@vicons/ionicons5'
@@ -150,7 +150,11 @@ const crumbs = computed(() => currentPath.value.split('/').filter(Boolean))
 
 const isMobile = ref(window.innerWidth < 640)
 const editorWidth = computed(() => isMobile.value ? '100%' : '800px')
+
+
 const editorRows = computed(() => isMobile.value ? 12 : 20)
+
+function onResize() { isMobile.value = window.innerWidth < 640 }
 
 const imageExts = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg', '.ico'])
 const textExts = new Set(['.txt', '.log', '.json', '.conf', '.xml', '.yml', '.yaml', '.ini', '.cfg', '.md', '.properties', '.toml', '.env'])
@@ -337,10 +341,12 @@ function closePreview() {
   showPreview.value = false
 }
 
+onMounted(() => window.addEventListener("resize", onResize))
 onUnmounted(() => {
   if (previewSrc.value) {
     URL.revokeObjectURL(previewSrc.value)
   }
+  window.removeEventListener("resize", onResize)
 })
 let uploadingCount = 0
 
@@ -409,6 +415,8 @@ function formatSize(bytes: number): string {
 @media (max-width: 480px) {
   .btn-text { display: none; }
   .toolbar { flex-direction: column; align-items: stretch; }
+  .pagination-bar { flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .count-info { margin-right: 0; width: 100%; text-align: center; color: #888; }
   .toolbar-actions { justify-content: flex-end; }
 }
 </style>
