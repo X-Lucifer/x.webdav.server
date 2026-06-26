@@ -8,7 +8,7 @@ namespace X.WebDAV.Server;
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using X.WebDAV.Server.Models.Dtos;
+using Models.Dtos;
 
 /// <summary>
 /// 公用响应

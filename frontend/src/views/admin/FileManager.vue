@@ -38,7 +38,8 @@
       <n-card size="small" class="table-card">
         <n-data-table :columns="columns" :data="entries" :loading="loading" :row-key="rowKey" v-model:checked-row-keys="checkedRowKeys" size="small" :scroll-x="700" />
         <div class="pagination-bar">
-          <n-pagination v-model:page="page" v-model:page-size="pageSize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker show-quick-jumper @update:page="onPageChange" @update:page-size="onPageSizeChange" />
+          <span class="count-info">{{ entries.length }} / {{ total }}</span>
+          <n-pagination v-model:page="page" v-model:page-size="pagesize" :item-count="total" :page-sizes="[10, 20, 50, 100]" show-size-picker show-quick-jumper @update:page="onPageChange" @update:page-size="onpagesizeChange" />
         </div>
       </n-card>
     </n-space>
@@ -108,7 +109,7 @@ const currentPath = ref('')
 const entries = ref<FileEntryVo[]>([])
 const loading = ref(false)
 const page = ref(1)
-const pageSize = ref(20)
+const pagesize = ref(20)
 const total = ref(0)
 const showMkdir = ref(false)
 const mkdirFormRef = ref<any>(null)
@@ -224,7 +225,7 @@ async function fetchList() {
   const seq = ++fetchSeq
   loading.value = true
   try {
-    const res = await apiGet<FileListVo>('/api/manage/files', { type: fileType.value, path: currentPath.value, page: page.value, pageSize: pageSize.value })
+    const res = await apiGet<FileListVo>('/api/manage/files', { type: fileType.value, path: currentPath.value, page: page.value, pagesize: pagesize.value })
     if (seq !== fetchSeq) return
     if (res.code === 1) {
       entries.value = res.data.entries || []
@@ -234,7 +235,7 @@ async function fetchList() {
 }
 
 function onPageChange(p: number) { page.value = p; checkedRowKeys.value = []; fetchList() }
-function onPageSizeChange(s: number) { pageSize.value = s; page.value = 1; checkedRowKeys.value = []; fetchList() }
+function onpagesizeChange(s: number) { pagesize.value = s; page.value = 1; checkedRowKeys.value = []; fetchList() }
 
 function enterItem(row: FileEntryVo) { if (row.isDirectory) { page.value = 1; currentPath.value = currentPath.value + '/' + row.name; checkedRowKeys.value = []; fetchList() } }
 function goBreadcrumb(i: number) { page.value = 1; currentPath.value = '/' + crumbs.value.slice(0, i + 1).join('/'); checkedRowKeys.value = []; fetchList() }
@@ -399,6 +400,7 @@ function formatSize(bytes: number): string {
 .table-card { min-height: 400px; }
 .btn-text { display: inline; }
 .pagination-bar { display: flex; justify-content: flex-end; margin-top: 12px; }
+.count-info { margin-right: auto; color: #666; font-size: 13px; line-height: 32px; }
 @media (max-width: 480px) {
   .btn-text { display: none; }
   .toolbar { flex-direction: column; align-items: stretch; }

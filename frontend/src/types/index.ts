@@ -80,5 +80,5 @@ export interface FileListVo {
   entries: FileEntryVo[]
   total: number
   page: number
-  pageSize: number
+  pagesize: number
 }

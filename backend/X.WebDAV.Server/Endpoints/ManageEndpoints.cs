@@ -42,10 +42,7 @@ public static class ManageEndpoints
 
     public static IApplicationBuilder UseManageEndpoint(this IApplicationBuilder app)
     {
-        if (app is not WebApplication web)
-        {
-            return app;
-        }
+        if (app is not WebApplication web) return app;
 
         // -- File management --
         web.MapGet("/api/manage/files", ListFiles).RequireAuthorization();
@@ -76,40 +73,33 @@ public static class ManageEndpoints
         string path = "",
         string type = "webdav",
         int page = 1,
-        int pageSize = 20
+        int pagesize = 20
     )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-        {
             return Json(new ApiResult<FileListVo>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultFileListVo);
-        }
+                AppJsonSerializerContext.Default.ApiResultFileListVo);
 
         if (!TryResolveManagedPath(ctx, env, root_name, path,
-                                   AppJsonSerializerContext.Default.ApiResultFileListVo,
-                                   out var dir_path,
-                                   out var error))
-        {
+                AppJsonSerializerContext.Default.ApiResultFileListVo,
+                out var dir_path,
+                out var error))
             return error!;
-        }
 
         if (!Directory.Exists(dir_path))
         {
-            Directory.CreateDirectory(dir_path);
+            Directory.CreateDirectory(dir_path!);
             return Json(
-                        new ApiResult<FileListVo>().Success(new FileListVo
-                                                                { Entries = [], Total = 0, Page = 1, PageSize = pageSize }),
-                        AppJsonSerializerContext.Default.ApiResultFileListVo);
+                new ApiResult<FileListVo>().Success(new FileListVo
+                    { Entries = [], Total = 0, Page = 1, PageSize = pagesize }),
+                AppJsonSerializerContext.Default.ApiResultFileListVo);
         }
 
-        if (page < 1)
-        {
-            page = 1;
-        }
+        if (page < 1) page = 1;
 
-        if (pageSize < 1)
+        if (pagesize < 1)
         {
-            pageSize = 20;
+            pagesize = 20;
         }
 
         var all_entries = new List<FileEntryVo>();
@@ -134,21 +124,18 @@ public static class ManageEndpoints
 
         all_entries.Sort((a, b) =>
         {
-            if (a.IsDirectory != b.IsDirectory)
-            {
-                return a.IsDirectory ? -1 : 1;
-            }
+            if (a.IsDirectory != b.IsDirectory) return a.IsDirectory ? -1 : 1;
 
             return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
         });
 
         var total = all_entries.Count;
-        var entries = all_entries.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        var entries = all_entries.Skip((page - 1) * pagesize).Take(pagesize).ToList();
 
         return Json(
-                    new ApiResult<FileListVo>().Success(new FileListVo
-                                                            { Entries = entries, Total = total, Page = page, PageSize = pageSize }),
-                    AppJsonSerializerContext.Default.ApiResultFileListVo);
+            new ApiResult<FileListVo>().Success(new FileListVo
+                { Entries = entries, Total = total, Page = page, PageSize = pagesize }),
+            AppJsonSerializerContext.Default.ApiResultFileListVo);
     }
 
     private static async Task<IResult> ReadFileContent(
@@ -159,24 +146,18 @@ public static class ManageEndpoints
     )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-        {
             return Json(new ApiResult<FileContentVo>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultFileContentVo);
-        }
+                AppJsonSerializerContext.Default.ApiResultFileContentVo);
 
         if (!TryResolveManagedPath(ctx, env, root_name, path,
-                                   AppJsonSerializerContext.Default.ApiResultFileContentVo,
-                                   out var file_path,
-                                   out var error))
-        {
+                AppJsonSerializerContext.Default.ApiResultFileContentVo,
+                out var file_path,
+                out var error))
             return error!;
-        }
 
         if (!File.Exists(file_path))
-        {
             return Json(new ApiResult<FileContentVo>().Error("文件不存在"),
-                        AppJsonSerializerContext.Default.ApiResultFileContentVo);
-        }
+                AppJsonSerializerContext.Default.ApiResultFileContentVo);
 
         var content = await File.ReadAllTextAsync(file_path, ctx.RequestAborted);
         return Json(new ApiResult<FileContentVo>().Success(new FileContentVo
@@ -194,10 +175,7 @@ public static class ManageEndpoints
         string type = "webdav"
     )
     {
-        if (!_type_roots.TryGetValue(type, out var root_name))
-        {
-            return Results.BadRequest("不支持的类型");
-        }
+        if (!_type_roots.TryGetValue(type, out var root_name)) return Results.BadRequest("不支持的类型");
 
         string file_path;
         try
@@ -210,10 +188,7 @@ public static class ManageEndpoints
             return Results.BadRequest("非法路径");
         }
 
-        if (!File.Exists(file_path))
-        {
-            return Results.NotFound();
-        }
+        if (!File.Exists(file_path)) return Results.NotFound();
 
         var ct = GetContentType(file_path);
         return Results.File(file_path, ct);
@@ -228,25 +203,21 @@ public static class ManageEndpoints
     )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-        {
             return Json(new ApiResult<bool>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         if (!TryResolveManagedPath(ctx, env, root_name, path,
-                                   AppJsonSerializerContext.Default.ApiResultBoolean,
-                                   out var file_path,
-                                   out var error))
-        {
+                AppJsonSerializerContext.Default.ApiResultBoolean,
+                out var file_path,
+                out var error))
             return error!;
-        }
 
         // 保留你之前已经加过的 CardDAV 多 vCard 拆分逻辑。
         if (IsCardDavVCard(type, file_path))
         {
             var result = await VCardImportHelper.SaveAsync(file_path, input.Content ?? "", ctx.RequestAborted);
             return Json(new ApiResult<bool>().Success(result.Count > 0),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
+                AppJsonSerializerContext.Default.ApiResultBoolean);
         }
 
         // 保留你之前已经加过的 CalDAV 多对象 .ics 拆分逻辑。
@@ -254,7 +225,7 @@ public static class ManageEndpoints
         {
             var result = await ICalendarImportHelper.SaveAsync(file_path, input.Content ?? "", ctx.RequestAborted);
             return Json(new ApiResult<bool>().Success(result.Count > 0),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
+                AppJsonSerializerContext.Default.ApiResultBoolean);
         }
 
         EnsureParentDir(file_path);
@@ -270,25 +241,19 @@ public static class ManageEndpoints
     )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-        {
             return Json(new ApiResult<int>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultInt32);
-        }
+                AppJsonSerializerContext.Default.ApiResultInt32);
 
         if (!TryResolveManagedPath(ctx, env, root_name, path,
-                                   AppJsonSerializerContext.Default.ApiResultInt32,
-                                   out var dir_path,
-                                   out var error))
-        {
+                AppJsonSerializerContext.Default.ApiResultInt32,
+                out var dir_path,
+                out var error))
             return error!;
-        }
 
         var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
         if (form.Files.Count == 0)
-        {
             return Json(new ApiResult<int>().Error("请选择文件"),
-                        AppJsonSerializerContext.Default.ApiResultInt32);
-        }
+                AppJsonSerializerContext.Default.ApiResultInt32);
 
         Directory.CreateDirectory(dir_path);
 
@@ -296,16 +261,11 @@ public static class ManageEndpoints
 
         foreach (var file in form.Files)
         {
-            if (file.Length == 0)
-            {
-                continue;
-            }
+            if (file.Length == 0) continue;
 
             if (!IsSafePathSegment(file.FileName))
-            {
                 return Json(new ApiResult<int>().Error("文件名非法"),
-                            AppJsonSerializerContext.Default.ApiResultInt32);
-            }
+                    AppJsonSerializerContext.Default.ApiResultInt32);
 
             var file_path = Path.Combine(dir_path, file.FileName);
 
@@ -313,9 +273,9 @@ public static class ManageEndpoints
             if (IsCardDavVCard(type, file_path))
             {
                 using var reader = new StreamReader(
-                                                    file.OpenReadStream(),
-                                                    Encoding.UTF8,
-                                                    true);
+                    file.OpenReadStream(),
+                    Encoding.UTF8,
+                    true);
 
                 var content = await reader.ReadToEndAsync(ctx.RequestAborted);
                 var result = await VCardImportHelper.SaveAsync(file_path, content, ctx.RequestAborted);
@@ -327,9 +287,9 @@ public static class ManageEndpoints
             if (IsCalDavICalendar(type, file_path))
             {
                 using var reader = new StreamReader(
-                                                    file.OpenReadStream(),
-                                                    Encoding.UTF8,
-                                                    true);
+                    file.OpenReadStream(),
+                    Encoding.UTF8,
+                    true);
 
                 var content = await reader.ReadToEndAsync(ctx.RequestAborted);
                 var result = await ICalendarImportHelper.SaveAsync(file_path, content, ctx.RequestAborted);
@@ -354,41 +314,35 @@ public static class ManageEndpoints
     )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-        {
             return Json(new ApiResult<bool>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         if (!TryResolveManagedPath(ctx, env, root_name, path,
-                                   AppJsonSerializerContext.Default.ApiResultBoolean,
-                                   out var full_path,
-                                   out var error))
-        {
+                AppJsonSerializerContext.Default.ApiResultBoolean,
+                out var full_path,
+                out var error))
             return error!;
-        }
 
         if (Directory.Exists(full_path))
         {
             if (Directory.EnumerateFileSystemEntries(full_path).Any())
-            {
                 return Json(new ApiResult<bool>().Error("目录不为空，无法删除"),
-                            AppJsonSerializerContext.Default.ApiResultBoolean);
-            }
+                    AppJsonSerializerContext.Default.ApiResultBoolean);
 
             Directory.Delete(full_path, false);
             return Json(new ApiResult<bool>().Success(true),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
+                AppJsonSerializerContext.Default.ApiResultBoolean);
         }
 
         if (File.Exists(full_path))
         {
             File.Delete(full_path);
             return Json(new ApiResult<bool>().Success(true),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
+                AppJsonSerializerContext.Default.ApiResultBoolean);
         }
 
         return Json(new ApiResult<bool>().Error("文件或目录不存在"),
-                    AppJsonSerializerContext.Default.ApiResultBoolean);
+            AppJsonSerializerContext.Default.ApiResultBoolean);
     }
 
     private static IResult MoveFile(
@@ -398,46 +352,42 @@ public static class ManageEndpoints
     )
     {
         if (!_type_roots.TryGetValue(input.Type, out var root_name))
-        {
             return Json(new ApiResult<bool>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         if (!TryResolveManagedPath(ctx, env, root_name, input.SourcePath,
-                                   AppJsonSerializerContext.Default.ApiResultBoolean,
-                                   out var src_path,
-                                   out var src_error))
-        {
+                AppJsonSerializerContext.Default.ApiResultBoolean,
+                out var src_path,
+                out var src_error))
             return src_error!;
-        }
 
         if (!TryResolveManagedPath(ctx, env, root_name, input.DestPath,
-                                   AppJsonSerializerContext.Default.ApiResultBoolean,
-                                   out var dest_path,
-                                   out var dest_error))
-        {
+                AppJsonSerializerContext.Default.ApiResultBoolean,
+                out var dest_path,
+                out var dest_error))
             return dest_error!;
-        }
 
         if (!File.Exists(src_path) && !Directory.Exists(src_path))
-        {
             return Json(new ApiResult<bool>().Error("源文件不存在"),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         EnsureParentDir(dest_path);
 
         if (File.Exists(src_path))
-        {
             File.Move(src_path, dest_path, true);
-        }
         else
-        {
-            Directory.Move(src_path, dest_path);
-        }
+            try
+            {
+                Directory.Move(src_path, dest_path);
+            }
+            catch (IOException)
+            {
+                CopyDirRecursive(src_path, dest_path);
+                Directory.Delete(src_path, true);
+            }
 
         return Json(new ApiResult<bool>().Success(true),
-                    AppJsonSerializerContext.Default.ApiResultBoolean);
+            AppJsonSerializerContext.Default.ApiResultBoolean);
     }
 
     private static IResult MkDir(
@@ -448,28 +398,24 @@ public static class ManageEndpoints
     )
     {
         if (!_type_roots.TryGetValue(type, out var root_name))
-        {
             return Json(new ApiResult<bool>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         if (!TryResolveManagedPath(ctx, env, root_name, path,
-                                   AppJsonSerializerContext.Default.ApiResultBoolean,
-                                   out var dir_path,
-                                   out var error))
-        {
+                AppJsonSerializerContext.Default.ApiResultBoolean,
+                out var dir_path,
+                out var error))
             return error!;
-        }
 
         if (!Directory.Exists(dir_path))
         {
-            Directory.CreateDirectory(dir_path);
+            Directory.CreateDirectory(dir_path!);
             return Json(new ApiResult<bool>().Success(true),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
+                AppJsonSerializerContext.Default.ApiResultBoolean);
         }
 
         return Json(new ApiResult<bool>().Error("目录已存在"),
-                    AppJsonSerializerContext.Default.ApiResultBoolean);
+            AppJsonSerializerContext.Default.ApiResultBoolean);
     }
 
     private static IResult BatchDeleteFiles(
@@ -479,10 +425,8 @@ public static class ManageEndpoints
     )
     {
         if (!_type_roots.TryGetValue(input.Type, out var root_name))
-        {
             return Json(new ApiResult<int>().Error("不支持的类型"),
-                        AppJsonSerializerContext.Default.ApiResultInt32);
-        }
+                AppJsonSerializerContext.Default.ApiResultInt32);
 
         string tenant_root;
         try
@@ -492,7 +436,7 @@ public static class ManageEndpoints
         catch
         {
             return Json(new ApiResult<int>().Error("无法获取当前用户目录"),
-                        AppJsonSerializerContext.Default.ApiResultInt32);
+                AppJsonSerializerContext.Default.ApiResultInt32);
         }
 
         var deleted = 0;
@@ -500,10 +444,7 @@ public static class ManageEndpoints
 
         foreach (var p in input.Paths)
         {
-            if (string.IsNullOrWhiteSpace(p))
-            {
-                continue;
-            }
+            if (string.IsNullOrWhiteSpace(p)) continue;
 
             string full;
             try
@@ -542,9 +483,9 @@ public static class ManageEndpoints
         }
 
         return Json(errors.Count == 0
-                        ? new ApiResult<int>().Success(deleted)
-                        : new ApiResult<int>().Error(string.Join("; ", errors)),
-                    AppJsonSerializerContext.Default.ApiResultInt32);
+                ? new ApiResult<int>().Success(deleted)
+                : new ApiResult<int>().Error(string.Join("; ", errors)),
+            AppJsonSerializerContext.Default.ApiResultInt32);
     }
 
     #endregion
@@ -560,25 +501,18 @@ public static class ManageEndpoints
     private static async Task<IResult> CreateUser(IUserService service, IWebHostEnvironment env, CreateUserQo input)
     {
         if (string.IsNullOrWhiteSpace(input.UserName) || string.IsNullOrWhiteSpace(input.Password))
-        {
             return Json(new ApiResult<UserVo>().Error("用户名和密码不能为空"),
-                        AppJsonSerializerContext.Default.ApiResultUserVo);
-        }
+                AppJsonSerializerContext.Default.ApiResultUserVo);
 
         input.UserName = input.UserName.Trim();
 
         if (!IsSafePathSegment(input.UserName))
-        {
             return Json(new ApiResult<UserVo>().Error("用户名不能包含 /、\\、.. 或非法路径字符"),
-                        AppJsonSerializerContext.Default.ApiResultUserVo);
-        }
+                AppJsonSerializerContext.Default.ApiResultUserVo);
 
         var result = await service.CreateUserAsync(input);
 
-        if (result.Code == 1)
-        {
-            EnsureUserTenantDirs(env, input.UserName);
-        }
+        if (result.Code == 1) EnsureUserTenantDirs(env, input.UserName);
 
         return Json(result, AppJsonSerializerContext.Default.ApiResultUserVo);
     }
@@ -593,33 +527,24 @@ public static class ManageEndpoints
     {
         var current_user_id = GetCurrentUserId(ctx);
         if (id.ToString().Equals(current_user_id, StringComparison.OrdinalIgnoreCase))
-        {
             return Json(new ApiResult<bool>().Error("不能删除当前正在登录的用户"),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         var user = await GetUserById(service, id);
         if (user == null)
-        {
             return Json(new ApiResult<bool>().Error("用户不存在"),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         var impact = BuildUserDeleteImpact(env, user);
 
         if (impact.HasData && !force)
-        {
             return Json(new ApiResult<bool>().Error(
-                                                    $"危险操作：用户 {user.UserName} 存在文件数据。删除该用户会同时删除 webdav、carddav、caldav 下该用户的所有数据。如确认删除，请使用 force=true。",
-                                                    subcode: StatusCodes.Status409Conflict),
-                        AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+                    $"危险操作：用户 {user.UserName} 存在文件数据。删除该用户会同时删除 webdav、carddav、caldav 下该用户的所有数据。如确认删除，请使用 force=true。",
+                    subcode: StatusCodes.Status409Conflict),
+                AppJsonSerializerContext.Default.ApiResultBoolean);
 
         var result = await service.DeleteUserAsync(id);
-        if (result.Code != 1)
-        {
-            return Json(result, AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
+        if (result.Code != 1) return Json(result, AppJsonSerializerContext.Default.ApiResultBoolean);
 
         DeleteUserTenantDirectories(env, user.UserName);
 
@@ -635,29 +560,23 @@ public static class ManageEndpoints
     {
         var current_user_id = GetCurrentUserId(ctx);
         if (id.ToString().Equals(current_user_id, StringComparison.OrdinalIgnoreCase))
-        {
             return Json(new ApiResult<UserDeleteImpactVo>().Error("不能删除当前正在登录的用户"),
-                        AppJsonSerializerContext.Default.ApiResultUserDeleteImpactVo);
-        }
+                AppJsonSerializerContext.Default.ApiResultUserDeleteImpactVo);
 
         var user = await GetUserById(service, id);
         if (user == null)
-        {
             return Json(new ApiResult<UserDeleteImpactVo>().Error("用户不存在"),
-                        AppJsonSerializerContext.Default.ApiResultUserDeleteImpactVo);
-        }
+                AppJsonSerializerContext.Default.ApiResultUserDeleteImpactVo);
 
         var impact = BuildUserDeleteImpact(env, user);
         return Json(new ApiResult<UserDeleteImpactVo>().Success(impact),
-                    AppJsonSerializerContext.Default.ApiResultUserDeleteImpactVo);
+            AppJsonSerializerContext.Default.ApiResultUserDeleteImpactVo);
     }
 
     private static async Task<IResult> ResetPassword(IUserService service, Guid id, ResetPasswordQo input)
     {
         if (string.IsNullOrWhiteSpace(input.NewPassword))
-        {
             return Json(new ApiResult<bool>().Error("新密码不能为空"), AppJsonSerializerContext.Default.ApiResultBoolean);
-        }
 
         var result = await service.ResetPasswordAsync(id, input);
         return Json(result, AppJsonSerializerContext.Default.ApiResultBoolean);
@@ -668,7 +587,7 @@ public static class ManageEndpoints
     #region Helpers
 
     private static IResult Json<T>(ApiResult<T> result,
-                                   System.Text.Json.Serialization.Metadata.JsonTypeInfo<ApiResult<T>> type_info
+        System.Text.Json.Serialization.Metadata.JsonTypeInfo<ApiResult<T>> type_info
     )
     {
         return Results.Json(result, type_info, "application/json");
@@ -702,10 +621,7 @@ public static class ManageEndpoints
     private static string GetCurrentUserId(HttpContext ctx)
     {
         var uid = ctx.User.Claims.FirstOrDefault(x => x.Type == "uid")?.Value;
-        if (string.IsNullOrWhiteSpace(uid))
-        {
-            throw new UnauthorizedAccessException("未获取到当前用户ID");
-        }
+        if (string.IsNullOrWhiteSpace(uid)) throw new UnauthorizedAccessException("未获取到当前用户ID");
 
         return uid;
     }
@@ -713,13 +629,10 @@ public static class ManageEndpoints
     private static async Task<UserVo> GetUserById(IUserService service, Guid id)
     {
         var result = await service.GetAllUsersAsync();
-        if (result.Code != 1 || result.Data == null)
-        {
-            return null;
-        }
+        if (result.Code != 1 || result.Data == null) return null;
 
         return result.Data.FirstOrDefault(x =>
-                                              x.Id.Equals(id.ToString(), StringComparison.OrdinalIgnoreCase));
+            x.Id.Equals(id.ToString(), StringComparison.OrdinalIgnoreCase));
     }
 
     private static UserDeleteImpactVo BuildUserDeleteImpact(IWebHostEnvironment env, UserVo user)
@@ -750,7 +663,6 @@ public static class ManageEndpoints
     private static UserTenantRootImpactVo BuildRootImpact(string type, string root)
     {
         if (!Directory.Exists(root))
-        {
             return new UserTenantRootImpactVo
             {
                 Type = type,
@@ -761,16 +673,12 @@ public static class ManageEndpoints
                 FileCount = 0,
                 TotalBytes = 0
             };
-        }
 
         var directory_count = 0;
         var file_count = 0;
         long total_bytes = 0;
 
-        foreach (var _ in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories))
-        {
-            directory_count++;
-        }
+        foreach (var _ in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)) directory_count++;
 
         foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
@@ -801,19 +709,13 @@ public static class ManageEndpoints
 
     private static void DeleteUserTenantDirectories(IWebHostEnvironment env, string user_name)
     {
-        if (!IsSafePathSegment(user_name))
-        {
-            throw new InvalidOperationException("用户名不能作为安全路径片段");
-        }
+        if (!IsSafePathSegment(user_name)) throw new InvalidOperationException("用户名不能作为安全路径片段");
 
         foreach (var root_name in _type_roots.Values)
         {
             var root = GetUserTenantPhysicalRoot(env, root_name, user_name);
 
-            if (!Directory.Exists(root))
-            {
-                continue;
-            }
+            if (!Directory.Exists(root)) continue;
 
             Directory.Delete(root, true);
         }
@@ -821,15 +723,9 @@ public static class ManageEndpoints
 
     private static string GetUserTenantPhysicalRoot(IWebHostEnvironment env, string root_name, string user_name)
     {
-        if (!IsSafePathSegment(root_name))
-        {
-            throw new InvalidOperationException("协议根目录名称非法");
-        }
+        if (!IsSafePathSegment(root_name)) throw new InvalidOperationException("协议根目录名称非法");
 
-        if (!IsSafePathSegment(user_name))
-        {
-            throw new InvalidOperationException("用户名不能作为安全路径片段");
-        }
+        if (!IsSafePathSegment(user_name)) throw new InvalidOperationException("用户名不能作为安全路径片段");
 
         var base_dir = Path.GetFullPath(GetDataRoot(env));
         var full = Path.GetFullPath(Path.Combine(base_dir, root_name, user_name));
@@ -839,32 +735,20 @@ public static class ManageEndpoints
             : StringComparison.Ordinal;
 
         var base_prefix = base_dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                        + Path.DirectorySeparatorChar;
+                          + Path.DirectorySeparatorChar;
 
-        if (!full.StartsWith(base_prefix, comparison))
-        {
-            throw new UnauthorizedAccessException("非法用户目录");
-        }
+        if (!full.StartsWith(base_prefix, comparison)) throw new UnauthorizedAccessException("非法用户目录");
 
         return full;
     }
 
     private static bool IsSafePathSegment(string segment)
     {
-        if (string.IsNullOrWhiteSpace(segment))
-        {
-            return false;
-        }
+        if (string.IsNullOrWhiteSpace(segment)) return false;
 
-        if (segment is "." or "..")
-        {
-            return false;
-        }
+        if (segment is "." or "..") return false;
 
-        if (segment.Contains('/') || segment.Contains('\\'))
-        {
-            return false;
-        }
+        if (segment.Contains('/') || segment.Contains('\\')) return false;
 
         return segment.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
     }
@@ -873,10 +757,7 @@ public static class ManageEndpoints
     {
         var user_name = GetCurrentUserName(ctx);
 
-        if (!IsSafePathSegment(user_name))
-        {
-            throw new UnauthorizedAccessException("当前用户名不能作为文件夹名称");
-        }
+        if (!IsSafePathSegment(user_name)) throw new UnauthorizedAccessException("当前用户名不能作为文件夹名称");
 
         var root = Path.Combine(GetDataRoot(env), root_name, user_name);
         root = Path.GetFullPath(root);
@@ -889,13 +770,10 @@ public static class ManageEndpoints
     {
         var user_name =
             ctx.User.FindFirst(ClaimTypes.Name)?.Value
-         ?? ctx.User.FindFirst("name")?.Value
-         ?? ctx.User.Identity?.Name;
+            ?? ctx.User.FindFirst("name")?.Value
+            ?? ctx.User.Identity?.Name;
 
-        if (string.IsNullOrWhiteSpace(user_name))
-        {
-            throw new UnauthorizedAccessException("未获取到当前登录用户");
-        }
+        if (string.IsNullOrWhiteSpace(user_name)) throw new UnauthorizedAccessException("未获取到当前登录用户");
 
         return user_name.Trim();
     }
@@ -903,7 +781,7 @@ public static class ManageEndpoints
     private static string NormalizePathUnderRoot(string tenant_root, string relative_path)
     {
         var root = Path.GetFullPath(tenant_root)
-                       .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
         var relative = NormalizeRelativePath(relative_path);
 
@@ -918,10 +796,8 @@ public static class ManageEndpoints
         var root_prefix = root + Path.DirectorySeparatorChar;
 
         if (!string.Equals(full_path, root, comparison)
-         && !full_path.StartsWith(root_prefix, comparison))
-        {
+            && !full_path.StartsWith(root_prefix, comparison))
             throw new UnauthorizedAccessException("非法路径");
-        }
 
         return full_path;
     }
@@ -929,48 +805,48 @@ public static class ManageEndpoints
     private static string NormalizeRelativePath(string relative_path)
     {
         relative_path = (relative_path ?? "")
-                        .Replace('\\', '/')
-                        .Trim('/');
+            .Replace('\\', '/')
+            .Trim('/');
 
-        if (string.IsNullOrWhiteSpace(relative_path))
-        {
-            return "";
-        }
+        if (string.IsNullOrWhiteSpace(relative_path)) return "";
 
         var parts = relative_path.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         foreach (var part in parts)
-        {
             if (!IsSafePathSegment(part))
-            {
                 throw new ArgumentException("路径包含非法片段");
-            }
-        }
 
         return Path.Combine(parts);
     }
 
     private static void EnsureUserTenantDirs(IWebHostEnvironment env, string user_name)
     {
-        if (!IsSafePathSegment(user_name))
-        {
-            return;
-        }
+        if (!IsSafePathSegment(user_name)) return;
 
         var base_dir = GetDataRoot(env);
 
-        foreach (var root in _type_roots.Values)
-        {
-            Directory.CreateDirectory(Path.Combine(base_dir, root, user_name));
-        }
+        foreach (var root in _type_roots.Values) Directory.CreateDirectory(Path.Combine(base_dir, root, user_name));
     }
 
     private static void EnsureParentDir(string file_path)
     {
         var parent = Path.GetDirectoryName(file_path);
-        if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
+        if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
+    }
+
+    private static void CopyDirRecursive(string src, string dest)
+    {
+        Directory.CreateDirectory(dest);
+        foreach (var file in Directory.GetFiles(src))
         {
-            Directory.CreateDirectory(parent);
+            var dest_file = Path.Combine(dest, Path.GetFileName(file));
+            File.Copy(file, dest_file, true);
+        }
+
+        foreach (var dir in Directory.GetDirectories(src))
+        {
+            var dest_dir = Path.Combine(dest, Path.GetFileName(dir));
+            CopyDirRecursive(dir, dest_dir);
         }
     }
 
@@ -978,10 +854,7 @@ public static class ManageEndpoints
     {
         var data_dir = Environment.GetEnvironmentVariable("DATA_DIR");
 
-        if (!string.IsNullOrWhiteSpace(data_dir))
-        {
-            return Path.GetFullPath(data_dir);
-        }
+        if (!string.IsNullOrWhiteSpace(data_dir)) return Path.GetFullPath(data_dir);
 
         return Path.GetFullPath(Path.Combine(env.ContentRootPath, "data"));
     }
@@ -995,13 +868,13 @@ public static class ManageEndpoints
     private static bool IsCardDavVCard(string type, string file_path)
     {
         return type.Equals("carddav", StringComparison.OrdinalIgnoreCase)
-            && VCardImportHelper.IsVCardFile(file_path);
+               && VCardImportHelper.IsVCardFile(file_path);
     }
 
     private static bool IsCalDavICalendar(string type, string file_path)
     {
         return type.Equals("caldav", StringComparison.OrdinalIgnoreCase)
-            && ICalendarImportHelper.IsICalendarFile(file_path);
+               && ICalendarImportHelper.IsICalendarFile(file_path);
     }
 
     #endregion

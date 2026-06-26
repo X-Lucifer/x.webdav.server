@@ -91,7 +91,7 @@ public class WebDavHostMiddleware : DavMiddlewareBase
             let info = new FileInfo(file)
             select new WebDavResource
             {
-                Path = file.Replace(base_dir, ""),
+                Path = LocalPathToHref(base_dir, file),
                 Name = info.Name,
                 ContentLength = info.Length,
                 LastModified = info.LastWriteTime,

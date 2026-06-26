@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Frozen;
+using System.Security.Cryptography;
+using System.Text;
 using System.Xml.Linq;
 using X.WebDAV.Server.Models;
 
@@ -9,25 +11,26 @@ public abstract class DavMiddlewareBase : IMiddleware
 {
     protected static readonly XNamespace Ns = "DAV:";
 
-    protected static readonly FrozenSet<string> _base_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> _base_methods = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "OPTIONS", "GET", "HEAD", "PROPFIND", "MKCOL", "PUT", "DELETE", "REPORT", "MOVE", "COPY", "LOCK", "UNLOCK",
         "PROPPATCH"
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    protected static readonly ConcurrentDictionary<string, List<LockInfo>> _locks = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, List<LockInfo>> _locks = new(StringComparer.OrdinalIgnoreCase);
 
-    protected static ConcurrentDictionary<string, Dictionary<string, string>> DeadProperties { get; } =
-        new(StringComparer.OrdinalIgnoreCase);
+    protected static ConcurrentDictionary<string, Dictionary<string, string>> DeadProperties { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-    protected readonly IWebHostEnvironment _env;
-    protected readonly ILogger _logger;
+    private readonly IWebHostEnvironment _env;
+    private readonly ILogger _logger;
 
     protected abstract string DavPath { get; }
     protected abstract string LogLabel { get; }
     protected abstract string DefaultContentType { get; }
     protected virtual string AllowExtraMethods => "";
     protected virtual string DavExtensions => "";
+    protected virtual string ContentSearchPattern => "*.ics";
+    protected virtual string SyncTokenPrefix => "data:,x-webdav-sync-";
     protected virtual bool SupportsDirectoryListing => false;
     protected virtual FrozenSet<string> SupportedMethods => _base_methods;
 
@@ -56,17 +59,11 @@ public abstract class DavMiddlewareBase : IMiddleware
         }
 
         var base_dir = Environment.GetEnvironmentVariable("DATA_DIR");
-        if (string.IsNullOrWhiteSpace(base_dir))
-        {
-            base_dir = _env.WebRootPath ?? _env.ContentRootPath;
-        }
+        if (string.IsNullOrWhiteSpace(base_dir)) base_dir = _env.WebRootPath ?? _env.ContentRootPath;
 
         var xpath = DavPath.Replace("/", "");
         var dav_dir = Path.Combine(base_dir, xpath);
-        if (!Directory.Exists(dav_dir))
-        {
-            Directory.CreateDirectory(dav_dir);
-        }
+        if (!Directory.Exists(dav_dir)) Directory.CreateDirectory(dav_dir);
 
         var cancel_token = context.RequestAborted;
         var method = context.Request.Method;
@@ -78,10 +75,7 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         try
         {
-            if (!await HandleMethodDispatch(method, context, base_dir, cancel_token))
-            {
-                await next(context);
-            }
+            if (!await HandleMethodDispatch(method, context, base_dir, cancel_token)) await next(context);
         }
         catch (Exception e)
         {
@@ -97,9 +91,9 @@ public abstract class DavMiddlewareBase : IMiddleware
     }
 
     protected virtual async Task<bool> HandleMethodDispatch(string method,
-                                                            HttpContext context,
-                                                            string base_dir,
-                                                            CancellationToken token
+        HttpContext context,
+        string base_dir,
+        CancellationToken token
     )
     {
         switch (method)
@@ -152,30 +146,22 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     protected static string GetUserName(HttpContext context)
     {
-        if (context.Items.TryGetValue("DavUser", out var user) && user is string s)
-        {
-            return s;
-        }
+        if (context.Items.TryGetValue("DavUser", out var user) && user is string s) return s;
 
         // fallback: extract from Authorization header
         var auth = context.Request.Headers.Authorization.ToString();
         if (auth.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
-        {
             try
             {
-                var decoded = System.Text.Encoding.UTF8.GetString(
-                                                                  Convert.FromBase64String(auth["Basic ".Length..].Trim()));
+                var decoded = Encoding.UTF8.GetString(
+                    Convert.FromBase64String(auth["Basic ".Length..].Trim()));
                 var colon = decoded.IndexOf(':');
-                if (colon >= 0)
-                {
-                    return decoded[..colon];
-                }
+                if (colon >= 0) return decoded[..colon];
             }
             catch
             {
                 //默认行为
             }
-        }
 
         return "default";
     }
@@ -195,13 +181,13 @@ public abstract class DavMiddlewareBase : IMiddleware
         var decoded_path = DecodeHrefPath(path).TrimEnd('/');
 
         var relative = decoded_path
-                       .TrimStart('/', '\\')
-                       .Replace('/', Path.DirectorySeparatorChar)
-                       .Replace('\\', Path.DirectorySeparatorChar);
+            .TrimStart('/', '\\')
+            .Replace('/', Path.DirectorySeparatorChar)
+            .Replace('\\', Path.DirectorySeparatorChar);
 
         var base_full_path = Path.GetFullPath(basedir);
         var base_root = base_full_path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                      + Path.DirectorySeparatorChar;
+                        + Path.DirectorySeparatorChar;
 
         var full_path = Path.GetFullPath(Path.Combine(base_root, relative));
 
@@ -209,10 +195,7 @@ public abstract class DavMiddlewareBase : IMiddleware
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
 
-        if (!full_path.StartsWith(base_root, comparison))
-        {
-            throw new InvalidOperationException("非法路径");
-        }
+        if (!full_path.StartsWith(base_root, comparison)) throw new InvalidOperationException("非法路径");
 
         return full_path;
     }
@@ -223,31 +206,22 @@ public abstract class DavMiddlewareBase : IMiddleware
     /// </summary>
     protected static string DecodeHrefPath(string path)
     {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return string.Empty;
-        }
+        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
 
         path = path.Replace('\\', '/');
 
         var starts_with_slash = path.StartsWith('/');
         var ends_with_slash = path.EndsWith('/');
 
-        var segments = path.Split('/', StringSplitOptions.None)
-                           .Select(SafeUnescapeSegment)
-                           .ToArray();
+        var segments = path.Split('/')
+            .Select(SafeUnescapeSegment)
+            .ToArray();
 
         var result = string.Join('/', segments);
 
-        if (starts_with_slash && !result.StartsWith('/'))
-        {
-            result = "/" + result;
-        }
+        if (starts_with_slash && !result.StartsWith('/')) result = "/" + result;
 
-        if (ends_with_slash && !result.EndsWith('/'))
-        {
-            result += "/";
-        }
+        if (ends_with_slash && !result.EndsWith('/')) result += "/";
 
         return result;
     }
@@ -258,10 +232,7 @@ public abstract class DavMiddlewareBase : IMiddleware
     /// </summary>
     protected static string EncodeHref(string href, bool is_collection = false)
     {
-        if (string.IsNullOrWhiteSpace(href))
-        {
-            return "/";
-        }
+        if (string.IsNullOrWhiteSpace(href)) return "/";
 
         href = href.Replace('\\', '/');
 
@@ -271,19 +242,13 @@ public abstract class DavMiddlewareBase : IMiddleware
         href = DecodeHrefPath(href);
 
         var segments = href.Split('/', StringSplitOptions.RemoveEmptyEntries)
-                           .Select(Uri.EscapeDataString);
+            .Select(Uri.EscapeDataString);
 
         var result = "/" + string.Join("/", segments);
 
-        if (result.Length == 0)
-        {
-            result = "/";
-        }
+        if (result.Length == 0) result = "/";
 
-        if ((is_collection || had_trailing_slash) && !result.EndsWith('/'))
-        {
-            result += "/";
-        }
+        if ((is_collection || had_trailing_slash) && !result.EndsWith('/')) result += "/";
 
         return result;
     }
@@ -300,24 +265,18 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         var relative = Path.GetRelativePath(base_full_path, full_path);
 
-        if (relative == ".")
-        {
-            relative = string.Empty;
-        }
+        if (relative == ".") relative = string.Empty;
 
         relative = relative
-                   .Replace(Path.DirectorySeparatorChar, '/')
-                   .Replace(Path.AltDirectorySeparatorChar, '/');
+            .Replace(Path.DirectorySeparatorChar, '/')
+            .Replace(Path.AltDirectorySeparatorChar, '/');
 
         return EncodeHref("/" + relative.TrimStart('/'), is_collection);
     }
 
     private static string SafeUnescapeSegment(string segment)
     {
-        if (string.IsNullOrEmpty(segment))
-        {
-            return segment;
-        }
+        if (string.IsNullOrEmpty(segment)) return segment;
 
         try
         {
@@ -332,10 +291,7 @@ public abstract class DavMiddlewareBase : IMiddleware
     protected static void EnsureParentDirectoryExists(string file_path)
     {
         var parent = Path.GetDirectoryName(file_path);
-        if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent))
-        {
-            Directory.CreateDirectory(parent);
-        }
+        if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
     }
 
     protected static string GetLockTokenFromHeader(HttpContext context)
@@ -345,10 +301,7 @@ public abstract class DavMiddlewareBase : IMiddleware
             var raw = if_header.ToString();
             var start = raw.IndexOf('(');
             var end = raw.IndexOf(')');
-            if (start >= 0 && end > start)
-            {
-                return raw[(start + 1)..end].Trim();
-            }
+            if (start >= 0 && end > start) return raw[(start + 1)..end].Trim();
         }
 
         return null;
@@ -356,30 +309,18 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     protected static void PurgeExpiredLocks(string path)
     {
-        if (!_locks.TryGetValue(path, out var lock_list))
-        {
-            return;
-        }
+        if (!_locks.TryGetValue(path, out var lock_list)) return;
 
         lock_list.RemoveAll(l => l.IsExpired);
-        if (lock_list.Count == 0)
-        {
-            _locks.TryRemove(path, out _);
-        }
+        if (lock_list.Count == 0) _locks.TryRemove(path, out _);
     }
 
     protected static bool IsLockedByOthers(string local_path, string request_token)
     {
         PurgeExpiredLocks(local_path);
-        if (!_locks.TryGetValue(local_path, out var lock_list) || lock_list.Count == 0)
-        {
-            return false;
-        }
+        if (!_locks.TryGetValue(local_path, out var lock_list) || lock_list.Count == 0) return false;
 
-        if (string.IsNullOrEmpty(request_token))
-        {
-            return true;
-        }
+        if (string.IsNullOrEmpty(request_token)) return true;
 
         return !lock_list.Any(l => string.Equals(l.Token, request_token, StringComparison.OrdinalIgnoreCase));
     }
@@ -389,23 +330,72 @@ public abstract class DavMiddlewareBase : IMiddleware
         return "\"" + last_write_time.Ticks.ToString("x") + "-" + length.ToString("x") + "\"";
     }
 
+    protected string ComputeContentHash(string path_trimmed)
+    {
+        try
+        {
+            path_trimmed = DecodeHrefPath(path_trimmed);
+
+            var data_dir = Environment.GetEnvironmentVariable("DATA_DIR")
+                           ?? Path.Combine(_env.ContentRootPath, "data");
+
+            string full_path;
+            if (path_trimmed.StartsWith('/') && !path_trimmed.StartsWith(data_dir))
+            {
+                var local_path = path_trimmed.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+                full_path = Path.Combine(data_dir, local_path);
+            }
+            else
+            {
+                full_path = path_trimmed;
+            }
+
+            if (!Directory.Exists(full_path)) return "0000000000000000";
+
+            var dir_info = new DirectoryInfo(full_path);
+            var sb = new StringBuilder();
+
+            sb.Append(full_path.ToLowerInvariant());
+            sb.Append('|');
+            sb.Append(dir_info.LastWriteTimeUtc.Ticks);
+
+            foreach (var f in dir_info.GetFiles(ContentSearchPattern, SearchOption.TopDirectoryOnly)
+                         .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                sb.Append('|');
+                sb.Append(f.Name);
+                sb.Append(':');
+                sb.Append(f.LastWriteTimeUtc.Ticks);
+                sb.Append(':');
+                sb.Append(f.Length);
+            }
+
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16];
+        }
+        catch
+        {
+            return "0000000000000000";
+        }
+    }
+
+    protected string ComputeSyncToken(string path_trimmed)
+    {
+        return SyncTokenPrefix + ComputeContentHash(path_trimmed);
+    }
+
     protected static (string mode, HashSet<string> props) ParsePropFindBody(HttpContext context)
     {
         string mode = null;
         var props = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (context.Request.ContentLength > 0)
-        {
             try
             {
                 using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
                 var xml = reader.ReadToEnd();
                 var doc = XDocument.Parse(xml);
                 var root = doc.Root;
-                if (root == null)
-                {
-                    return (null, null);
-                }
+                if (root == null) return (null, null);
 
                 if (root.Element(Ns + "allprop") != null)
                 {
@@ -421,10 +411,7 @@ public abstract class DavMiddlewareBase : IMiddleware
                     if (prop_el != null)
                     {
                         mode = "prop";
-                        foreach (var el in prop_el.Elements())
-                        {
-                            props.Add(el.Name.LocalName);
-                        }
+                        foreach (var el in prop_el.Elements()) props.Add(el.Name.LocalName);
                     }
                 }
             }
@@ -432,17 +419,16 @@ public abstract class DavMiddlewareBase : IMiddleware
             {
                 //默认处理
             }
-        }
 
         return (mode, props.Count > 0 ? props : null);
     }
 
     protected WebDavResource MakeResource(string href,
-                                          string name,
-                                          bool is_collection,
-                                          DateTime last_modified,
-                                          long content_length,
-                                          string local_path
+        string name,
+        bool is_collection,
+        DateTime last_modified,
+        long content_length,
+        string local_path
     )
     {
         var resource = new WebDavResource
@@ -469,10 +455,7 @@ public abstract class DavMiddlewareBase : IMiddleware
 
     protected static void CopyDirectory(string src, string dest)
     {
-        if (!Directory.Exists(dest))
-        {
-            Directory.CreateDirectory(dest);
-        }
+        if (!Directory.Exists(dest)) Directory.CreateDirectory(dest!);
 
         foreach (var file in Directory.GetFiles(src))
         {
@@ -487,6 +470,43 @@ public abstract class DavMiddlewareBase : IMiddleware
         }
     }
 
+    protected static bool IsRequested(string name, string mode, HashSet<string> requested)
+    {
+        if (string.IsNullOrEmpty(mode) || mode == "allprop") return true;
+
+        return requested != null && requested.Contains(name);
+    }
+
+    protected static void AddProp(List<object> list,
+        XName name,
+        object value,
+        string mode,
+        HashSet<string> requested,
+        bool allow_empty = false)
+    {
+        if (!IsRequested(name.LocalName, mode, requested)) return;
+
+        if (value == null && !allow_empty) return;
+
+        if (value is object[] arr)
+            list.Add(new XElement(name, arr));
+        else
+            list.Add(value == null ? new XElement(name) : new XElement(name, value));
+    }
+
+    protected static bool HasUserDirs(string local_path)
+    {
+        try
+        {
+            return Directory.Exists(local_path)
+                   && Directory.GetDirectories(local_path).Length > 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     #endregion
 
     #region Handlers
@@ -496,8 +516,8 @@ public abstract class DavMiddlewareBase : IMiddleware
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentLength = 0;
         context.Response.Headers.Append("Allow",
-                                        "OPTIONS, GET, HEAD, PROPFIND, MKCOL, PUT, DELETE, REPORT, MOVE, COPY, LOCK, UNLOCK, PROPPATCH" +
-                                        AllowExtraMethods);
+            "OPTIONS, GET, HEAD, PROPFIND, MKCOL, PUT, DELETE, REPORT, MOVE, COPY, LOCK, UNLOCK, PROPPATCH" +
+            AllowExtraMethods);
         context.Response.Headers.Append("DAV", "1, 2" + DavExtensions);
         context.Response.Headers.Append("MS-Author-Via", "DAV");
         context.Response.Headers.Append("X-Author", "Lucifer");
@@ -522,8 +542,8 @@ public abstract class DavMiddlewareBase : IMiddleware
             context.Response.ContentType = "text/html";
             context.Response.StatusCode = StatusCodes.Status200OK;
             await context.Response.WriteAsync(
-                                              "<html><body>" + string.Join("<br>", Directory.GetFileSystemEntries(path).Select(Path.GetFileName)) +
-                                              "</body></html>", token);
+                "<html><body>" + string.Join("<br>", Directory.GetFileSystemEntries(path).Select(Path.GetFileName)) +
+                "</body></html>", token);
         }
         else
         {
@@ -563,7 +583,7 @@ public abstract class DavMiddlewareBase : IMiddleware
         var path = GetLocalPath(base_dir, context.Request.Path);
         if (!Directory.Exists(path))
         {
-            Directory.CreateDirectory(path);
+            Directory.CreateDirectory(path!);
             context.Response.StatusCode = StatusCodes.Status201Created;
         }
         else
@@ -636,7 +656,18 @@ public abstract class DavMiddlewareBase : IMiddleware
             return;
         }
 
-        var dest = new Uri(destination).AbsolutePath.TrimStart('/');
+        string dest;
+        try
+        {
+            dest = new Uri(destination).AbsolutePath.TrimStart('/');
+        }
+        catch (UriFormatException)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.CompleteAsync();
+            return;
+        }
+
         var dest_path = GetLocalPath(base_dir, dest);
 
         var overwrite_header = context.Request.Headers["Overwrite"];
@@ -657,13 +688,17 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         EnsureParentDirectoryExists(dest_path);
         if (File.Exists(src))
-        {
             File.Move(src, dest_path!, true);
-        }
         else if (Directory.Exists(src))
-        {
-            Directory.Move(src, dest_path!);
-        }
+            try
+            {
+                Directory.Move(src, dest_path!);
+            }
+            catch (IOException)
+            {
+                CopyDirectory(src, dest_path!);
+                Directory.Delete(src, true);
+            }
 
         context.Response.StatusCode = no_overwrite ? StatusCodes.Status201Created : StatusCodes.Status204NoContent;
         await context.Response.CompleteAsync();
@@ -679,7 +714,18 @@ public abstract class DavMiddlewareBase : IMiddleware
             return;
         }
 
-        var dest = new Uri(destination).AbsolutePath.TrimStart('/');
+        string dest;
+        try
+        {
+            dest = new Uri(destination).AbsolutePath.TrimStart('/');
+        }
+        catch (UriFormatException)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.CompleteAsync();
+            return;
+        }
+
         var dest_path = GetLocalPath(base_dir, dest);
 
         var overwrite_header = context.Request.Headers["Overwrite"];
@@ -693,13 +739,8 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         EnsureParentDirectoryExists(dest_path);
         if (File.Exists(src))
-        {
             File.Copy(src, dest_path!, true);
-        }
-        else if (Directory.Exists(src))
-        {
-            CopyDirectory(src, dest_path);
-        }
+        else if (Directory.Exists(src)) CopyDirectory(src, dest_path);
 
         context.Response.StatusCode = no_overwrite ? StatusCodes.Status201Created : StatusCodes.Status204NoContent;
         await context.Response.CompleteAsync();
@@ -715,7 +756,6 @@ public abstract class DavMiddlewareBase : IMiddleware
         var timeout = TimeSpan.FromMinutes(5);
 
         if (context.Request.ContentLength > 0)
-        {
             try
             {
                 using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
@@ -729,7 +769,6 @@ public abstract class DavMiddlewareBase : IMiddleware
             {
                 //默认处理
             }
-        }
 
         if (context.Request.Headers.TryGetValue("Timeout", out var timeout_header))
         {
@@ -737,9 +776,7 @@ public abstract class DavMiddlewareBase : IMiddleware
             if (raw.StartsWith("Second-", StringComparison.OrdinalIgnoreCase))
             {
                 if (int.TryParse(raw.AsSpan(7), out var seconds) && seconds > 0)
-                {
                     timeout = TimeSpan.FromSeconds(seconds);
-                }
             }
             else if (raw.StartsWith("Infinite", StringComparison.OrdinalIgnoreCase))
             {
@@ -749,16 +786,15 @@ public abstract class DavMiddlewareBase : IMiddleware
 
         PurgeExpiredLocks(path);
         if (_locks.TryGetValue(path, out var existing) && existing.Count > 0)
-        {
             if (existing.Any(l => l.Scope == "exclusive"))
             {
                 var refresh_token = GetLockTokenFromHeader(context);
                 if (refresh_token != null && existing.Any(l =>
-                                                              string.Equals(l.Token, refresh_token, StringComparison.OrdinalIgnoreCase)))
+                        string.Equals(l.Token, refresh_token, StringComparison.OrdinalIgnoreCase)))
                 {
                     var first_lock = existing[0];
                     await BuildLockResponse(context, first_lock.Scope, first_lock.Type, first_lock.Owner,
-                                            first_lock.Token);
+                        first_lock.Token);
                     return;
                 }
 
@@ -766,7 +802,6 @@ public abstract class DavMiddlewareBase : IMiddleware
                 await context.Response.CompleteAsync();
                 return;
             }
-        }
 
         if (!File.Exists(path) && !Directory.Exists(path))
         {
@@ -787,42 +822,42 @@ public abstract class DavMiddlewareBase : IMiddleware
         };
 
         _locks.AddOrUpdate(path,
-                           _ => [lock_info],
-                           (_, list) =>
-                           {
-                               list.Add(lock_info);
-                               return list;
-                           });
+            _ => [lock_info],
+            (_, list) =>
+            {
+                list.Add(lock_info);
+                return list;
+            });
 
         await BuildLockResponse(context, lock_scope, lock_type, lock_owner, token);
     }
 
     protected static async Task BuildLockResponse(HttpContext context,
-                                                  string lock_scope,
-                                                  string lock_type,
-                                                  string lock_owner,
-                                                  string token
+        string lock_scope,
+        string lock_type,
+        string lock_owner,
+        string token
     )
     {
         var prop = new XElement(Ns + "prop",
-                                new XElement(Ns + "lockdiscovery",
-                                             new XElement(Ns + "activelock",
-                                                          new XElement(Ns + "lockscope", new XElement(Ns + lock_scope)),
-                                                          new XElement(Ns + "locktype", new XElement(Ns + lock_type)),
-                                                          new XElement(Ns + "depth", "infinity"),
-                                                          new XElement(Ns + "owner", lock_owner),
-                                                          new XElement(Ns + "timeout", "Second-300"),
-                                                          new XElement(Ns + "locktoken",
-                                                                       new XElement(Ns + "href", token)
-                                                                      )
-                                                         )
-                                            )
-                               );
+            new XElement(Ns + "lockdiscovery",
+                new XElement(Ns + "activelock",
+                    new XElement(Ns + "lockscope", new XElement(Ns + lock_scope)),
+                    new XElement(Ns + "locktype", new XElement(Ns + lock_type)),
+                    new XElement(Ns + "depth", "infinity"),
+                    new XElement(Ns + "owner", lock_owner),
+                    new XElement(Ns + "timeout", "Second-300"),
+                    new XElement(Ns + "locktoken",
+                        new XElement(Ns + "href", token)
+                    )
+                )
+            )
+        );
 
         var xml_doc = new XDocument(
-                                    new XDeclaration("1.0", "utf-8", null),
-                                    prop
-                                   );
+            new XDeclaration("1.0", "utf-8", null),
+            prop
+        );
 
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "application/xml";
@@ -853,10 +888,7 @@ public abstract class DavMiddlewareBase : IMiddleware
             if (to_remove != null)
             {
                 lock_list.Remove(to_remove);
-                if (lock_list.Count == 0)
-                {
-                    _locks.TryRemove(path, out _);
-                }
+                if (lock_list.Count == 0) _locks.TryRemove(path, out _);
 
                 context.Response.StatusCode = StatusCodes.Status204NoContent;
                 await context.Response.CompleteAsync();
@@ -886,17 +918,16 @@ public abstract class DavMiddlewareBase : IMiddleware
         }
 
         var multistatus = new XElement(Ns + "multistatus",
-                                       new XElement(Ns + "response",
-                                                    new XElement(Ns + "href", context.Request.Path),
-                                                    new XElement(Ns + "propstat",
-                                                                 new XElement(Ns + "prop"),
-                                                                 new XElement(Ns + "status", "HTTP/1.1 200 OK")
-                                                                )
-                                                   )
-                                      );
+            new XElement(Ns + "response",
+                new XElement(Ns + "href", context.Request.Path),
+                new XElement(Ns + "propstat",
+                    new XElement(Ns + "prop"),
+                    new XElement(Ns + "status", "HTTP/1.1 200 OK")
+                )
+            )
+        );
 
         if (context.Request.ContentLength > 0)
-        {
             try
             {
                 using var reader = new StreamReader(context.Request.Body, leaveOpen: true);
@@ -909,49 +940,34 @@ public abstract class DavMiddlewareBase : IMiddleware
                 var set_arr = set_props as XElement[] ?? set_props.ToArray();
                 foreach (var prop in set_arr)
                 {
-                    if (prop.Name.Namespace == Ns)
-                    {
-                        continue;
-                    }
+                    if (prop.Name.Namespace == Ns) continue;
 
                     DeadProperties.AddOrUpdate(path,
-                                               _ => new Dictionary<string, string> { [prop.Name.LocalName] = prop.Value },
-                                               (_, d) =>
-                                               {
-                                                   d[prop.Name.LocalName] = prop.Value;
-                                                   return d;
-                                               });
+                        _ => new Dictionary<string, string> { [prop.Name.LocalName] = prop.Value },
+                        (_, d) =>
+                        {
+                            d[prop.Name.LocalName] = prop.Value;
+                            return d;
+                        });
                 }
 
                 var rem_arr = remove_props as XElement[] ?? remove_props.ToArray();
                 foreach (var prop in rem_arr)
-                {
                     if (DeadProperties.TryGetValue(path, out var d))
                     {
                         d.Remove(prop.Name.LocalName);
-                        if (d.Count == 0)
-                        {
-                            DeadProperties.TryRemove(path, out _);
-                        }
+                        if (d.Count == 0) DeadProperties.TryRemove(path, out _);
                     }
-                }
 
                 var prop_el = multistatus.Descendants(Ns + "prop").First();
-                foreach (var prop in set_arr)
-                {
-                    prop_el.Add(new XElement(prop.Name, prop.Value));
-                }
+                foreach (var prop in set_arr) prop_el.Add(new XElement(prop.Name, prop.Value));
 
-                foreach (var prop in rem_arr)
-                {
-                    prop_el.Add(new XElement(prop.Name));
-                }
+                foreach (var prop in rem_arr) prop_el.Add(new XElement(prop.Name));
             }
             catch
             {
                 //默认处理
             }
-        }
 
         var xml_doc = new XDocument(new XDeclaration("1.0", "utf-8", null), multistatus);
         context.Response.StatusCode = StatusCodes.Status207MultiStatus;

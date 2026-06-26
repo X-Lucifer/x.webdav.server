@@ -45,7 +45,17 @@ public class BasicAuthenticationMiddleware(
                 }
 
                 var encode_auth = auth_header[Scheme.Length..].Trim();
-                var decode_auth = Encoding.UTF8.GetString(Convert.FromBase64String(encode_auth));
+                string decode_auth;
+                try
+                {
+                    decode_auth = Encoding.UTF8.GetString(Convert.FromBase64String(encode_auth));
+                }
+                catch (FormatException)
+                {
+                    await Challenge(context);
+                    return;
+                }
+
                 var auth = decode_auth.Split(':', StringSplitOptions.RemoveEmptyEntries);
                 if (auth.Length != 2)
                 {

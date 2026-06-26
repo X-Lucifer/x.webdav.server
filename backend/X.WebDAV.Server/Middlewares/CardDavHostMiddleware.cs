@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
 
@@ -13,11 +12,12 @@ public class CardDavHostMiddleware : DavMiddlewareBase
 {
     private static readonly XNamespace _cr = "urn:ietf:params:xml:ns:carddav";
     private static readonly XNamespace _cs = "http://calendarserver.org/ns/";
-    private const string SyncTokenPrefix = "data:,x-webdav-carddav-sync-";
     protected override string DavPath => "/carddav";
     protected override string LogLabel => "CardDAV";
     protected override string DefaultContentType => "text/vcard; charset=utf-8";
     protected override string DavExtensions => ", addressbook";
+    protected override string ContentSearchPattern => "*.vcf";
+    protected override string SyncTokenPrefix => "data:,x-webdav-carddav-sync-";
 
     public CardDavHostMiddleware(IWebHostEnvironment env, ILogger<CardDavHostMiddleware> logger) : base(env, logger)
     {
@@ -34,7 +34,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         Classify(string path_trimmed, string local_path)
     {
         var parts = path_trimmed.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var isDir = Directory.Exists(local_path);
+        var is_dir = Directory.Exists(local_path);
 
         if (parts.Length == 1)
         {
@@ -42,7 +42,7 @@ public class CardDavHostMiddleware : DavMiddlewareBase
         }
 
         // 文件不是 collection，全部返回 false
-        if (!isDir)
+        if (!is_dir)
         {
             return (false, false, false);
         }
@@ -678,111 +678,4 @@ public class CardDavHostMiddleware : DavMiddlewareBase
     }
 
 
-    private static string ComputeSyncToken(string path_trimmed)
-    {
-        return SyncTokenPrefix + ComputeContentHash(path_trimmed);
-    }
-
-    private static string ComputeContentHash(string path_trimmed)
-    {
-        try
-        {
-            path_trimmed = DecodeHrefPath(path_trimmed);
-
-            var base_dir = Environment.GetEnvironmentVariable("DATA_DIR")
-                        ?? Path.Combine(Directory.GetCurrentDirectory(), "data");
-
-            string full_path;
-            if (path_trimmed.StartsWith('/') && !path_trimmed.StartsWith(base_dir))
-            {
-                var local_path = path_trimmed.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-                full_path = Path.Combine(base_dir, local_path);
-            }
-            else
-            {
-                full_path = path_trimmed;
-            }
-
-            if (!Directory.Exists(full_path))
-            {
-                return "0000000000000000";
-            }
-
-            var dir_info = new DirectoryInfo(full_path);
-            var sb = new StringBuilder();
-            sb.Append(full_path.ToLowerInvariant());
-            sb.Append('|');
-            sb.Append(dir_info.LastWriteTimeUtc.Ticks);
-
-            foreach (var f in dir_info.GetFiles("*.vcf", SearchOption.TopDirectoryOnly)
-                                      .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                sb.Append('|');
-                sb.Append(f.Name);
-                sb.Append(':');
-                sb.Append(f.LastWriteTimeUtc.Ticks);
-                sb.Append(':');
-                sb.Append(f.Length);
-            }
-
-            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16];
-        }
-        catch
-        {
-            return "0000000000000000";
-        }
-    }
-
-    /// <summary>判断根目录是否包含用户子目录</summary>
-    private static bool HasUserDirs(string local_path)
-    {
-        try
-        {
-            return Directory.Exists(local_path)
-                && Directory.GetDirectories(local_path).Length > 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-
-    private static bool IsRequested(string name, string? mode, HashSet<string>? requested)
-    {
-        if (string.IsNullOrEmpty(mode) || mode == "allprop")
-        {
-            return true;
-        }
-
-        return requested?.Contains(name) == true;
-    }
-
-    private static void AddProp(List<object> list,
-                                XName name,
-                                object? value,
-                                string? mode,
-                                HashSet<string>? requested,
-                                bool allow_empty = false
-    )
-    {
-        if (!IsRequested(name.LocalName, mode, requested))
-        {
-            return;
-        }
-
-        if (value == null && !allow_empty)
-        {
-            return;
-        }
-
-        if (value is object[] arr)
-        {
-            list.Add(new XElement(name, arr));
-        }
-        else
-        {
-            list.Add(value == null ? new XElement(name) : new XElement(name, value));
-        }
-    }
 }

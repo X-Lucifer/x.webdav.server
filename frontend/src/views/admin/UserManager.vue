@@ -6,6 +6,7 @@
 
       <n-card size="small">
         <n-data-table :columns="columns" :data="users" :loading="loading" :row-key="rowKey" size="small" :scroll-x="400" />
+        <div style="margin-top: 12px; color: #666; font-size: 13px; text-align: right;">共 {{ users.length }} 条</div>
       </n-card>
     </n-space>
 
@@ -98,11 +99,7 @@ const resetForm = ref({ password: '', confirmPassword: '' })
 const resetRules = {
   password: { required: true, message: '请输入新密码', trigger: 'blur' as const, min: 6 },
   confirmPassword: {
-    required: true, message: '请再次输入新密码', trigger: 'blur' as const, min: 6,
-    validator(_rule: any, value: string) {
-      if (value !== resetForm.value.password) return new Error('两次输入的密码不一致')
-      return true
-    }
+    required: true, message: '请再次输入新密码', trigger: 'blur' as const, min: 6
   }
 }
 const createFormRef = ref<any>(null)
