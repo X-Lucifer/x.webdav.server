@@ -136,17 +136,17 @@ async function handleLogin() {
   animation: float var(--dur) ease-in-out infinite;
   will-change: transform;
 }
-.shape-1 { --tx: -60px; --ty: 40px; --s: 1.15; --dur: 6s; width: 500px; height: 500px; background: #6366f1; top: -12%; right: -8%; }
-.shape-2 { --tx: 50px; --ty: -30px; --s: 1.1; --dur: 5s; width: 400px; height: 400px; background: #8b5cf6; bottom: -10%; left: -6%; }
-.shape-3 { --tx: 30px; --ty: -50px; --s: 1.2; --dur: 7s; width: 300px; height: 300px; background: #06b6d4; top: 35%; left: 25%; }
-.shape-5 { --tx: 40px; --ty: 30px; --s: 1.12; --dur: 6s; width: 250px; height: 250px; background: #ec4899; top: 5%; left: 45%; }
+.shape-1 { --tx: -60px; --ty: 40px; --s: 1.15; --dur: 6s; width: 500px; height: 500px; background: #059669; top: -12%; right: -8%; }
+.shape-2 { --tx: 50px; --ty: -30px; --s: 1.1; --dur: 5s; width: 400px; height: 400px; background: #10b981; bottom: -10%; left: -6%; }
+.shape-3 { --tx: 30px; --ty: -50px; --s: 1.2; --dur: 7s; width: 300px; height: 300px; background: #14b8a6; top: 35%; left: 25%; }
+.shape-5 { --tx: 40px; --ty: 30px; --s: 1.12; --dur: 6s; width: 250px; height: 250px; background: #34d399; top: 5%; left: 45%; }
 .shape-6 { --tx: -50px; --ty: -30px; --s: 1.16; --dur: 7s; width: 280px; height: 280px; background: #10b981; bottom: 5%; right: 25%; }
-.shape-7 { --tx: -30px; --ty: 50px; --s: 1.14; --dur: 8s; width: 220px; height: 220px; background: #f472b6; top: 55%; right: 5%; }
-.shape-8 { --tx: 50px; --ty: 40px; --s: 1.13; --dur: 7s; width: 320px; height: 320px; background: #a78bfa; top: 20%; left: 3%; }
-.shape-9 { --tx: 35px; --ty: -40px; --s: 1.17; --dur: 8s; width: 200px; height: 200px; background: #38bdf8; top: 70%; right: 30%; }
-.shape-10 { --tx: -45px; --ty: 25px; --s: 1.11; --dur: 6s; width: 180px; height: 180px; background: #fb923c; bottom: 30%; left: 20%; }
-.shape-11 { --tx: 55px; --ty: -20px; --s: 1.15; --dur: 7s; width: 260px; height: 260px; background: #a3e635; top: 10%; right: 12%; }
-.shape-12 { --tx: -35px; --ty: -45px; --s: 1.19; --dur: 9s; width: 240px; height: 240px; background: #c084fc; bottom: 15%; left: 55%; }
+.shape-7 { --tx: -30px; --ty: 50px; --s: 1.14; --dur: 8s; width: 220px; height: 220px; background: #0ea5e9; top: 55%; right: 5%; }
+.shape-8 { --tx: 50px; --ty: 40px; --s: 1.13; --dur: 7s; width: 320px; height: 320px; background: #059669; top: 20%; left: 3%; }
+.shape-9 { --tx: 35px; --ty: -40px; --s: 1.17; --dur: 8s; width: 200px; height: 200px; background: #0ea5e9; top: 70%; right: 30%; }
+.shape-10 { --tx: -45px; --ty: 25px; --s: 1.11; --dur: 6s; width: 180px; height: 180px; background: #f59e0b; bottom: 30%; left: 20%; }
+.shape-11 { --tx: 55px; --ty: -20px; --s: 1.15; --dur: 7s; width: 260px; height: 260px; background: #10b981; top: 10%; right: 12%; }
+.shape-12 { --tx: -35px; --ty: -45px; --s: 1.19; --dur: 9s; width: 240px; height: 240px; background: #34d399; bottom: 15%; left: 55%; }
 @keyframes float {
   0%,100% { transform: translate(0,0) scale(1); }
   50% { transform: translate(var(--tx), var(--ty)) scale(var(--s)); }
@@ -165,7 +165,7 @@ async function handleLogin() {
 .brand-panel {
   flex: 1; display: flex; align-items: center; justify-content: center;
   padding: 48px;
-  background: linear-gradient(160deg, rgba(99,102,241,0.25) 0%, rgba(139,92,246,0.15) 60%, transparent 100%);
+  background: linear-gradient(160deg, rgba(5,150,105,0.25) 0%, rgba(16,185,129,0.15) 60%, transparent 100%);
 }
 .brand-content { text-align: center; }
 .brand-icon { margin-bottom: 24px; }
@@ -179,7 +179,7 @@ async function handleLogin() {
   transition: fill 0.25s ease;
 }
 .logo-wrapper:hover .logo {
-  filter: drop-shadow(0 0 20px rgba(99,102,241,0.6)) drop-shadow(0 0 40px rgba(139,92,246,0.3));
+  filter: drop-shadow(0 0 20px rgba(5,150,105,0.6)) drop-shadow(0 0 40px rgba(16,185,129,0.3));
 }
 .logo-wrapper:hover .logo path {
   fill: #2c2c2c;
@@ -189,8 +189,8 @@ async function handleLogin() {
 .brand-features { display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .feat { font-size: 13px; color: rgba(255,255,255,0.45); display: flex; align-items: center; gap: 8px; }
 .feat-link { color: rgba(255,255,255,0.45); text-decoration: none; transition: color 0.2s; cursor: pointer; }
-.feat-link:hover { color: #6366f1; }
-.feat-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(99,102,241,0.6); flex-shrink: 0; }
+.feat-link:hover { color: #10b981; }
+.feat-dot { width: 6px; height: 6px; border-radius: 50%; background: rgba(5,150,105,0.6); flex-shrink: 0; }
 
 .form-panel {
   flex: 1; display: flex; align-items: center; justify-content: center;
@@ -212,10 +212,11 @@ async function handleLogin() {
 .form-subtitle { font-size: 14px; color: rgba(255,255,255,0.45); margin: 0 0 32px; }
 .login-form { --n-input-bg: rgba(255,255,255,0.06); }
 .login-form :deep(.n-form-item) { --n-blank-height: 42px; }
+.login-form :deep(.n-checkbox__label) { color: rgba(255,255,255,0.8) !important; }
 .login-btn { height: 46px; font-size: 16px; font-weight: 600; letter-spacing: 4px; border-radius: 10px; margin-top: 8px;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6); border: none;
+  background: linear-gradient(135deg, #059669, #10b981); border: none;
 }
-.login-btn:hover { box-shadow: 0 6px 24px rgba(99,102,241,0.4); transform: translateY(-1px); }
+.login-btn:hover { box-shadow: 0 6px 24px rgba(5,150,105,0.4); transform: translateY(-1px); }
 .login-btn :deep(.n-button__border) { border: none; }
 .login-btn :deep(.n-button__state-border) { border: none; }
 

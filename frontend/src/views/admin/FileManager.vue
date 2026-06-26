@@ -1,7 +1,7 @@
 <template>
   <div>
     <h2 style="margin-bottom: 16px;">
-      {{ typeLabel }}管理
+        {{ typeLabel }}管理
       <n-popover trigger="hover" placement="right">
         <template #trigger>
           <n-button text style="vertical-align: middle; margin-left: 4px;">

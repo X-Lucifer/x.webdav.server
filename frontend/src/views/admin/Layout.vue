@@ -1,5 +1,13 @@
 <template>
   <n-layout has-sider class="layout">
+    <div class="bg-shapes">
+      <div class="shape shape-1"></div>
+      <div class="shape shape-2"></div>
+      <div class="shape shape-3"></div>
+      <div class="shape shape-4"></div>
+      <div class="shape shape-5"></div>
+      <div class="shape shape-6"></div>
+    </div>
     <n-layout-sider bordered collapse-mode="transform" :collapsed-width="0" :width="220" :collapsed="collapsed" :native-scrollbar="false" @collapse="collapsed = true" @expand="collapsed = false">
       <n-menu :collapsed-width="64" :collapsed-icon-size="22" :value="activeKey" :expanded-keys="expandedKeys" :options="menuOptions" @update:value="onMenuSelect" @update:expanded-keys="expandedKeys = $event" />
     </n-layout-sider>
@@ -25,7 +33,11 @@
         </div>
       </n-layout-header>
       <n-layout-content class="content">
+        <div class="content-overlay">
+        <div class="hero-orb"></div>
+        <div class="hero-orb-2"></div>
         <router-view />
+        </div>
       </n-layout-content>
     </n-layout>
   </n-layout>
@@ -168,10 +180,71 @@ function handleLogout() {
 .title { font-size: 16px; font-weight: 600; white-space: nowrap; }
 .user-name { font-size: 15px; font-weight: 600; color: var(--n-text-color-3); white-space: nowrap; }
 .user-btn { display: inline-flex; align-items: center; gap: 2px; }
-.content { padding: 12px 12px 62px 12px; overflow: auto; }
+.layout :deep(.n-layout) { background: transparent !important; }
+.layout :deep(.n-layout-scroll-container) { background: transparent !important; }
+.layout :deep(.n-layout-sider) { background: var(--n-color) !important; }
+.content { padding: 12px 20px 62px 20px !important; overflow: auto; }
+.content-overlay { position: relative; z-index: 1; padding-left: 8px; }
+.hero-orb {
+  position: absolute; width: 320px; height: 320px; border-radius: 50%;
+  background: linear-gradient(135deg, #059669 0%, #10b981 50%, #14b8a6 100%);
+  filter: blur(50px); opacity: 0.2;
+  top: -80px; left: -50px;
+  animation: heroFloat 6s ease-in-out infinite;
+  pointer-events: none; z-index: 0;
+}
+.hero-orb-2 {
+  position: absolute; width: 180px; height: 180px; border-radius: 50%;
+  background: linear-gradient(135deg, #10b981 0%, #34d399 50%, #14b8a6 100%);
+  filter: blur(40px); opacity: 0.14;
+  top: 20px; right: -30px;
+  animation: heroFloat2 7s ease-in-out infinite;
+  pointer-events: none; z-index: 0;
+}
+.content :deep(h2) {
+  background: linear-gradient(135deg, #059669 0%, #10b981 33%, #14b8a6 66%, #059669 100%);
+  background-size: 300% 300%;
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 12px rgba(5,150,105,0.25));
+  animation: heroShimmer 3s ease-in-out infinite;
+}
+@keyframes heroFloat {
+  0%,100% { transform: translate(0,0) scale(1); opacity: 0.2; }
+  25% { transform: translate(30px,-20px) scale(1.15); opacity: 0.26; }
+  50% { transform: translate(-20px,-40px) scale(1.25); opacity: 0.3; }
+  75% { transform: translate(-40px,-10px) scale(1.08); opacity: 0.22; }
+}
+@keyframes heroFloat2 {
+  0%,100% { transform: translate(0,0) scale(1); opacity: 0.14; }
+  50% { transform: translate(-30px,20px) scale(1.2); opacity: 0.22; }
+}
+@keyframes heroShimmer {
+  0%,100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+
+.layout { position: relative; overflow: hidden; }
+.bg-shapes { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.shape {
+  position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.09;
+  --tx: 0; --ty: 0; --s: 1; --dur: 8s;
+  animation: adminFloat var(--dur) ease-in-out infinite;
+  will-change: transform;
+}
+.shape-1 { --tx: -50px; --ty: 35px; --s: 1.12; --dur: 8s; width: 400px; height: 400px; background: #059669; top: -10%; right: -5%; }
+.shape-2 { --tx: 40px; --ty: -25px; --s: 1.08; --dur: 7s; width: 320px; height: 320px; background: #10b981; bottom: -8%; left: -3%; }
+.shape-3 { --tx: 25px; --ty: -40px; --s: 1.14; --dur: 9s; width: 240px; height: 240px; background: #14b8a6; top: 40%; left: 30%; }
+.shape-4 { --tx: -35px; --ty: 25px; --s: 1.10; --dur: 10s; width: 200px; height: 200px; background: #10b981; top: 15%; right: 20%; }
+.shape-5 { --tx: 30px; --ty: 30px; --s: 1.13; --dur: 9s; width: 260px; height: 260px; background: #34d399; bottom: 20%; right: 10%; }
+.shape-6 { --tx: -40px; --ty: -20px; --s: 1.11; --dur: 11s; width: 180px; height: 180px; background: #0ea5e9; top: 55%; left: 10%; }
+@keyframes adminFloat {
+  0%,100% { transform: translate(0,0) scale(1); }
+  50% { transform: translate(var(--tx), var(--ty)) scale(var(--s)); }
+}
 
 @media (max-width: 767px) {
   .title { font-size: 14px; }
-  .content { padding: 8px 8px 50px 8px; }
+  .content { padding: 8px 12px 50px 12px; }
 }
 </style>
