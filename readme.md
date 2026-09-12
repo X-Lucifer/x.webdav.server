@@ -4,15 +4,15 @@
 
 ### 重命名标签:
 
-> docker tag x-webdav-server:latest proget.wango.online/docker/x-webdav-server:latest
+> docker tag x-webdav-server:latest xxx.com/docker/x-webdav-server:latest
 
 ### 推送镜像:
 
-> docker push proget.wango.online/docker/x-webdav-server:latest
+> docker push xxx.com/docker/x-webdav-server:latest
 
 ### 登录仓库(非匿名访问需要登录授权):
 
-> docker login proget.wango.online/docker
+> docker login xxx.com/docker
 
 
 ### 部署注意事项
