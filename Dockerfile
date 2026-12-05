@@ -1,8 +1,7 @@
 # Stage 1: Build frontend
-FROM hub.1panel.dev/library/node:22-alpine AS frontend
+FROM node:22-alpine AS frontend
 WORKDIR /src
 COPY frontend/ .
-RUN npm config set registry https://registry.npmmirror.com
 RUN npm ci && npx vite build --outDir /dist
 
 
