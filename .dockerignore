@@ -22,3 +22,7 @@ readme.md
 .gitignore
 *.log
 *.md
+
+# Deployment environment
+.env
+.env.example

@@ -1,26 +1,43 @@
-networks: 
-  net: 
-    driver: bridge
+# 手动部署模板。复制到目标主机后设置镜像版本和签名密钥，并准备下面的宿主机目录。
+name: x-webdav-server
 
 services:
   x-webdav-server:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # 使用 GHCR 已发布的完整镜像引用，例如 ghcr.io/x-lucifer/x.webdav.server:1.0.0。
+    image: ${WEBDAV_SERVER_IMAGE:?Set WEBDAV_SERVER_IMAGE to a versioned GHCR image}
+    platform: ${WEBDAV_SERVER_PLATFORM:-linux/amd64}
     container_name: docker-webdav-server
-    restart: always
-    privileged: true
-    networks: 
-      - net
-    tty: true
+    environment:
+      # 为每套部署配置独立的随机签名密钥，并在重启和升级时保留同一个值。
+      SsoConfig__SigningKey: ${WEBDAV_SERVER_SIGNING_KEY:?Set WEBDAV_SERVER_SIGNING_KEY to a private signing key}
     ports:
-      - 9090:8080
-    expose: 
-      - 9090
+      # 默认将宿主机所有网卡的 9090 映射到容器的 8080。同机反向代理可将监听地址设为 127.0.0.1。
+      - "${HTTP_BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-9090}:8080"
+    # 以下宿主机目录须预先存在，并允许容器写入。
     volumes:
-      - /data/webdav/data:/data
-      - /data/webdav/nlog:/app/nlog
-      - /data/webdav/database:/app/database
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /etc/timezone:/etc/timezone
-      - /etc/localtime:/etc/localtime
+      # WebDAV 文件、CalDAV 日历和 CardDAV 联系人数据。
+      - type: bind
+        source: ${APP_DATA_ROOT:-/data/webdav/data}
+        target: /data
+        bind:
+          create_host_path: false
+      # NLog 应用日志。
+      - type: bind
+        source: ${APP_LOG_ROOT:-/data/webdav/nlog}
+        target: /app/nlog
+        bind:
+          create_host_path: false
+      # SQLite 数据库及其日志文件，包含账户资料。升级时继续使用同一个目录。
+      - type: bind
+        source: ${APP_DATABASE_ROOT:-/data/webdav/database}
+        target: /app/database
+        bind:
+          create_host_path: false
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
