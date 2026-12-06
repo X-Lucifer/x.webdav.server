@@ -1,10 +1,10 @@
-# 手动部署模板。复制到目标主机后设置镜像版本和签名密钥，并准备下面的宿主机目录。
+# 手动部署模板。复制到目标主机后设置签名密钥，并准备下面的宿主机目录。
 name: x-webdav-server
 
 services:
   x-webdav-server:
-    # 使用 GHCR 已发布的完整镜像引用，例如 ghcr.io/x-lucifer/x.webdav.server:1.0.0。
-    image: ${WEBDAV_SERVER_IMAGE:?Set WEBDAV_SERVER_IMAGE to a versioned GHCR image}
+    # 默认使用 GHCR 的 latest。设置 WEBDAV_SERVER_IMAGE 可固定到特定版本。
+    image: ${WEBDAV_SERVER_IMAGE:-ghcr.io/x-lucifer/x.webdav.server:latest}
     platform: ${WEBDAV_SERVER_PLATFORM:-linux/amd64}
     container_name: docker-webdav-server
     environment:
